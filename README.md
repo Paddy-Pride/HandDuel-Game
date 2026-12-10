@@ -1,4 +1,4 @@
-# HandDuel — account-based multiplayer build
+# HandDuel — Account-based multiplayer build
 
 This build replaces the old browser-only demo economy and simulated bot lobby with a server-backed player challenge flow.
 
