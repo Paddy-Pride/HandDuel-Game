@@ -1,0 +1,377 @@
+import os, re, secrets, sqlite3, hashlib, hmac, time
+from datetime import datetime, timedelta, timezone
+from dotenv import load_dotenv
+from functools import wraps
+from flask import Flask, render_template, request, jsonify, g
+from flask_socketio import SocketIO
+
+load_dotenv()
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATABASE = os.environ.get('DATABASE_PATH', os.path.join(ROOT, 'instance', 'handduel.sqlite3'))
+os.makedirs(os.path.dirname(os.path.abspath(DATABASE)), exist_ok=True)
+app = Flask(__name__)
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+socketio = SocketIO(app, cors_allowed_origins=os.environ.get('CORS_ORIGINS', '').split(',') if os.environ.get('CORS_ORIGINS') else [], async_mode='threading')
+
+
+def db():
+    if 'db' not in g:
+        g.db = sqlite3.connect(DATABASE, timeout=15)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute('PRAGMA foreign_keys=ON')
+        g.db.execute('PRAGMA busy_timeout=15000')
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_):
+    conn = g.pop('db', None)
+    if conn:
+        conn.close()
+
+
+def init_db():
+    with sqlite3.connect(DATABASE) as c:
+        c.execute('PRAGMA foreign_keys=ON')
+        c.executescript('''
+        CREATE TABLE IF NOT EXISTS users(
+          id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
+          balance INTEGER NOT NULL DEFAULT 10000, created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sessions(
+          token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS challenges(
+          id TEXT PRIMARY KEY, creator_id INTEGER NOT NULL REFERENCES users(id),
+          opponent_id INTEGER REFERENCES users(id), stake INTEGER NOT NULL CHECK(stake > 0),
+          hidden_hand TEXT NOT NULL CHECK(hidden_hand IN ('left','right')), salt TEXT NOT NULL,
+          commitment TEXT NOT NULL, invite_code TEXT UNIQUE, visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','private')), opponent_guess TEXT CHECK(opponent_guess IN ('left','right')),
+          status TEXT NOT NULL CHECK(status IN ('open','settled','cancelled','expired')),
+          winner_id INTEGER REFERENCES users(id), created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL, settled_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS daily_claims(
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          claim_date TEXT NOT NULL, amount INTEGER NOT NULL,
+          PRIMARY KEY(user_id, claim_date)
+        );
+        CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+        CREATE INDEX IF NOT EXISTS idx_challenges_open ON challenges(status, expires_at, created_at);
+        CREATE INDEX IF NOT EXISTS idx_challenges_creator ON challenges(creator_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_challenges_opponent ON challenges(opponent_id, created_at);
+        ''')
+        # Safe migration for databases created by the earlier starter package.
+        cols = {r[1] for r in c.execute('PRAGMA table_info(users)').fetchall()}
+        if 'balance' not in cols:
+            c.execute('ALTER TABLE users ADD COLUMN balance INTEGER NOT NULL DEFAULT 10000')
+        challenge_cols = {r[1] for r in c.execute('PRAGMA table_info(challenges)').fetchall()}
+        if 'invite_code' not in challenge_cols:
+            c.execute('ALTER TABLE challenges ADD COLUMN invite_code TEXT')
+        if 'visibility' not in challenge_cols:
+            c.execute("ALTER TABLE challenges ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'")
+
+
+init_db()
+
+
+def pw_hash(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 310000)
+    return salt.hex() + ':' + digest.hex()
+
+
+def pw_verify(password, stored):
+    try:
+        salt_hex, digest = stored.split(':')
+        candidate = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt_hex), 310000).hex()
+        return hmac.compare_digest(candidate, digest)
+    except Exception:
+        return False
+
+
+def issue_token(user_id):
+    token = secrets.token_urlsafe(36)
+    db().execute('INSERT INTO sessions VALUES(?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), user_id, int(time.time()) + 60*60*24*30))
+    db().commit()
+    return token
+
+
+def current_user():
+    auth = request.headers.get('Authorization', '')
+    if not auth.startswith('Bearer '):
+        return None
+    token = auth[7:]
+    row = db().execute('''SELECT u.id,u.username,u.email,u.balance FROM sessions s JOIN users u ON u.id=s.user_id
+      WHERE s.token_hash=? AND s.expires_at>?''', (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))).fetchone()
+    return dict(row) if row else None
+
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return jsonify(error='Your session has expired. Please sign in again.'), 401
+        g.user = user
+        return fn(*args, **kwargs)
+    return wrapped
+
+
+def fail(message, status=400):
+    return jsonify(error=message), status
+
+
+def user_public(user_id):
+    row = db().execute('SELECT id,username FROM users WHERE id=?', (user_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def expire_open_challenges():
+    now = int(time.time())
+    c = db()
+    rows = c.execute("SELECT id,creator_id,stake FROM challenges WHERE status='open' AND expires_at<=?", (now,)).fetchall()
+    for row in rows:
+        c.execute('UPDATE users SET balance=balance+? WHERE id=?', (row['stake'], row['creator_id']))
+        c.execute("UPDATE challenges SET status='expired' WHERE id=? AND status='open'", (row['id'],))
+    if rows:
+        c.commit()
+
+
+def challenge_view(row, viewer_id, include_result=False, reveal_code=False):
+    result = {
+      'id': row['id'], 'stake': row['stake'], 'status': row['status'],
+      'creator': user_public(row['creator_id']), 'opponent': user_public(row['opponent_id']) if row['opponent_id'] else None,
+      'created_at': row['created_at'], 'expires_at': row['expires_at'], 'visibility': row['visibility'], 'invite_code': row['invite_code'] if (viewer_id == row['creator_id'] or reveal_code) else None,
+      'is_creator': viewer_id == row['creator_id'], 'commitment': row['commitment']
+    }
+    if include_result and row['status'] == 'settled':
+        result['result'] = {
+          'hand': row['hidden_hand'], 'guess': row['opponent_guess'],
+          'winner_id': row['winner_id'], 'salt': row['salt'],
+          'verified': hashlib.sha256((row['hidden_hand'] + ':' + row['salt']).encode()).hexdigest() == row['commitment']
+        }
+    return result
+
+
+@app.get('/')
+def index():
+    return render_template('index.html')
+
+
+@app.get('/health')
+def health():
+    return jsonify(status='ok', service='HandDuel')
+
+
+@app.post('/api/auth/register')
+def register():
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username', '')).strip()
+    email = str(data.get('email', '')).strip().lower()
+    password = str(data.get('password', ''))
+    if not re.fullmatch(r'[A-Za-z0-9_]{3,18}', username):
+        return fail('Username must be 3–18 letters, numbers or underscores.')
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+        return fail('Enter a valid email address.')
+    if len(password) < 8:
+        return fail('Password must contain at least 8 characters.')
+    try:
+        cur = db().execute('INSERT INTO users(username,email,password_hash,created_at) VALUES(?,?,?,?)', (username, email, pw_hash(password), int(time.time())))
+        db().commit()
+    except sqlite3.IntegrityError:
+        return fail('That username or email is already registered.', 409)
+    return jsonify(token=issue_token(cur.lastrowid), user={'id': cur.lastrowid, 'username': username, 'email': email, 'balance': 10000}), 201
+
+
+@app.post('/api/auth/login')
+def login():
+    data = request.get_json(silent=True) or {}
+    identity = str(data.get('email', '')).strip().lower()
+    password = str(data.get('password', ''))
+    row = db().execute('SELECT * FROM users WHERE email=? OR username=?', (identity, identity)).fetchone()
+    if not row or not pw_verify(password, row['password_hash']):
+        return fail('Invalid username/email or password.', 401)
+    return jsonify(token=issue_token(row['id']), user={'id': row['id'], 'username': row['username'], 'email': row['email'], 'balance': row['balance']})
+
+
+@app.get('/api/me')
+@login_required
+def me():
+    return jsonify(user=g.user)
+
+
+@app.patch('/api/profile')
+@login_required
+def update_profile():
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username', '')).strip()
+    if not re.fullmatch(r'[A-Za-z0-9_]{3,18}', username):
+        return fail('Username must be 3–18 letters, numbers or underscores.')
+    try:
+        db().execute('UPDATE users SET username=? WHERE id=?', (username, g.user['id']))
+        db().commit()
+    except sqlite3.IntegrityError:
+        return fail('That username is already in use.', 409)
+    return jsonify(user={'id': g.user['id'], 'username': username, 'email': g.user['email'], 'balance': g.user['balance']})
+
+
+@app.post('/api/logout')
+@login_required
+def logout():
+    token = request.headers.get('Authorization', '')[7:]
+    db().execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
+    db().commit()
+    return jsonify(ok=True)
+
+
+@app.post('/api/daily-claim')
+@login_required
+def daily_claim():
+    day = datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+    c = db()
+    try:
+        c.execute('INSERT INTO daily_claims(user_id,claim_date,amount) VALUES(?,?,250)', (g.user['id'], day))
+        c.execute('UPDATE users SET balance=balance+250 WHERE id=?', (g.user['id'],))
+        c.commit()
+    except sqlite3.IntegrityError:
+        return fail('You have already claimed today’s reward.', 409)
+    return jsonify(balance=c.execute('SELECT balance FROM users WHERE id=?', (g.user['id'],)).fetchone()['balance'], amount=250)
+
+
+@app.get('/api/dashboard')
+@login_required
+def dashboard():
+    expire_open_challenges()
+    c = db(); uid = g.user['id']
+    user = c.execute('SELECT id,username,email,balance FROM users WHERE id=?', (uid,)).fetchone()
+    open_rows = c.execute("SELECT * FROM challenges WHERE status='open' AND visibility='public' AND creator_id<>? AND expires_at>? ORDER BY created_at DESC LIMIT 30", (uid, int(time.time()))).fetchall()
+    own_open = c.execute("SELECT * FROM challenges WHERE creator_id=? AND status='open' ORDER BY created_at DESC LIMIT 5", (uid,)).fetchall()
+    active_joined = c.execute("SELECT * FROM challenges WHERE opponent_id=? AND status='open' ORDER BY created_at DESC LIMIT 1", (uid,)).fetchone()
+    history_rows = c.execute("SELECT * FROM challenges WHERE (creator_id=? OR opponent_id=?) AND status IN ('settled','cancelled','expired') ORDER BY COALESCE(settled_at,created_at) DESC LIMIT 12", (uid, uid)).fetchall()
+    wins = c.execute('SELECT COUNT(*) n FROM challenges WHERE winner_id=? AND status=\'settled\'', (uid,)).fetchone()['n']
+    played = c.execute("SELECT COUNT(*) n FROM challenges WHERE (creator_id=? OR opponent_id=?) AND status='settled'", (uid, uid)).fetchone()['n']
+    today = datetime.now(timezone(timedelta(hours=3))).date().isoformat()
+    claimed = c.execute('SELECT 1 FROM daily_claims WHERE user_id=? AND claim_date=?', (uid, today)).fetchone() is not None
+    active = [challenge_view(r, uid) for r in own_open]
+    if active_joined:
+        active.append(challenge_view(active_joined, uid))
+    history = []
+    for r in history_rows:
+        item = challenge_view(r, uid, include_result=(r['status'] == 'settled'))
+        item['won'] = r['winner_id'] == uid if r['status'] == 'settled' else None
+        other_id = r['opponent_id'] if r['creator_id'] == uid else r['creator_id']
+        other_user = user_public(other_id) if other_id else None
+        item['opponent_name'] = other_user['username'] if other_user else 'Opponent'
+        history.append(item)
+    return jsonify(user=dict(user), open_challenges=[challenge_view(r, uid) for r in open_rows], active_challenges=active,
+                   history=history, stats={'wins': wins, 'losses': max(0, played-wins), 'played': played, 'win_rate': round(wins*100/played) if played else None}, daily_claimed=claimed)
+
+
+@app.post('/api/challenges')
+@login_required
+def create_challenge():
+    data = request.get_json(silent=True) or {}
+    try: stake = int(data.get('stake'))
+    except (TypeError, ValueError): return fail('Choose a valid stake.')
+    hand = data.get('hand')
+    visibility = data.get('visibility', 'public')
+    if visibility not in ('public', 'private'): return fail('Choose open lobby or invite-only visibility.')
+    if stake not in (500, 1000, 2000, 5000): return fail('Choose one of the available stakes.')
+    if hand not in ('left', 'right'): return fail('Choose the hand that hides the paper.')
+    c = db(); uid = g.user['id']; now = int(time.time())
+    c.execute('BEGIN IMMEDIATE')
+    existing = c.execute("SELECT id FROM challenges WHERE status='open' AND creator_id=?", (uid,)).fetchone()
+    if existing:
+        c.rollback(); return fail('You already have a live challenge. Cancel it or wait for someone to accept it.', 409)
+    balance = c.execute('SELECT balance FROM users WHERE id=?', (uid,)).fetchone()['balance']
+    if balance < stake:
+        c.rollback(); return fail('Your balance is too low for that stake.', 409)
+    salt = secrets.token_hex(24)
+    commitment = hashlib.sha256((hand + ':' + salt).encode()).hexdigest()
+    cid = secrets.token_urlsafe(12)
+    invite_code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(6))
+    while c.execute('SELECT 1 FROM challenges WHERE invite_code=?', (invite_code,)).fetchone():
+        invite_code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(6))
+    c.execute('UPDATE users SET balance=balance-? WHERE id=?', (stake, uid))
+    c.execute('INSERT INTO challenges(id,creator_id,stake,hidden_hand,salt,commitment,invite_code,visibility,status,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+              (cid, uid, stake, hand, salt, commitment, invite_code, visibility, 'open', now, now+3600))
+    c.commit()
+    row = c.execute('SELECT * FROM challenges WHERE id=?', (cid,)).fetchone()
+    socketio.emit('lobby_update', {'type':'created'})
+    return jsonify(challenge=challenge_view(row, uid), balance=balance-stake), 201
+
+
+@app.post('/api/challenges/<challenge_id>/accept')
+@login_required
+def accept_challenge(challenge_id):
+    data = request.get_json(silent=True) or {}; guess = data.get('guess')
+    if guess not in ('left', 'right'): return fail('Choose left or right.')
+    c = db(); uid = g.user['id']; now = int(time.time())
+    c.execute('BEGIN IMMEDIATE')
+    row = c.execute('SELECT * FROM challenges WHERE id=?', (challenge_id,)).fetchone()
+    if not row or row['status'] != 'open' or row['expires_at'] <= now:
+        c.rollback(); return fail('This challenge is no longer available.', 404)
+    if row['creator_id'] == uid:
+        c.rollback(); return fail('You cannot accept your own challenge.')
+    if row['visibility'] == 'private' and str(data.get('invite_code', '')).strip().upper() != row['invite_code']:
+        c.rollback(); return fail('This is an invite-only challenge. Enter its valid invite code first.', 403)
+    if c.execute("SELECT 1 FROM challenges WHERE status='open' AND creator_id=?", (uid,)).fetchone() or c.execute("SELECT 1 FROM challenges WHERE status='open' AND opponent_id=?", (uid,)).fetchone():
+        c.rollback(); return fail('Finish or cancel your current challenge before accepting another.', 409)
+    balance = c.execute('SELECT balance FROM users WHERE id=?', (uid,)).fetchone()['balance']
+    if balance < row['stake']:
+        c.rollback(); return fail('Your balance is too low for this stake.', 409)
+    c.execute('UPDATE users SET balance=balance-? WHERE id=?', (row['stake'], uid))
+    winner = uid if guess == row['hidden_hand'] else row['creator_id']
+    now = int(time.time())
+    c.execute("UPDATE challenges SET opponent_id=?,opponent_guess=?,winner_id=?,status='settled',settled_at=? WHERE id=? AND status='open'",
+              (uid, guess, winner, now, challenge_id))
+    pot = row['stake'] * 2
+    c.execute('UPDATE users SET balance=balance+? WHERE id=?', (pot, winner))
+    c.commit()
+    settled = c.execute('SELECT * FROM challenges WHERE id=?', (challenge_id,)).fetchone()
+    socketio.emit('challenge_settled', {'id': challenge_id}, room='user:'+str(row['creator_id']))
+    socketio.emit('challenge_settled', {'id': challenge_id}, room='user:'+str(uid))
+    return jsonify(challenge=challenge_view(settled, uid, include_result=True), balance=c.execute('SELECT balance FROM users WHERE id=?', (uid,)).fetchone()['balance'])
+
+
+@app.get('/api/challenges/code/<code>')
+@login_required
+def get_challenge_by_code(code):
+    expire_open_challenges()
+    row = db().execute("SELECT * FROM challenges WHERE invite_code=? AND status='open' AND expires_at>?", (code.upper().strip(), int(time.time()))).fetchone()
+    if not row or row['creator_id'] == g.user['id']:
+        return fail('Invite code is invalid, expired or belongs to you.', 404)
+    return jsonify(challenge=challenge_view(row, g.user['id'], reveal_code=True))
+
+
+@app.get('/api/challenges/<challenge_id>')
+@login_required
+def get_challenge(challenge_id):
+    row = db().execute('SELECT * FROM challenges WHERE id=?', (challenge_id,)).fetchone()
+    if not row or g.user['id'] not in (row['creator_id'], row['opponent_id']): return fail('Challenge not found.', 404)
+    return jsonify(challenge=challenge_view(row, g.user['id'], include_result=(row['status'] == 'settled')))
+
+
+@app.post('/api/challenges/<challenge_id>/cancel')
+@login_required
+def cancel_challenge(challenge_id):
+    c = db(); uid = g.user['id']; c.execute('BEGIN IMMEDIATE')
+    row = c.execute('SELECT * FROM challenges WHERE id=?', (challenge_id,)).fetchone()
+    if not row or row['creator_id'] != uid or row['status'] != 'open':
+        c.rollback(); return fail('Only your own open challenge can be cancelled.', 409)
+    c.execute("UPDATE challenges SET status='cancelled' WHERE id=? AND status='open'", (challenge_id,))
+    c.execute('UPDATE users SET balance=balance+? WHERE id=?', (row['stake'], uid)); c.commit()
+    return jsonify(ok=True, balance=c.execute('SELECT balance FROM users WHERE id=?', (uid,)).fetchone()['balance'])
+
+
+@app.errorhandler(500)
+def internal_error(_):
+    return jsonify(error='Something went wrong on the server. Please try again.'), 500
+
+
+if __name__ == '__main__':
+    # For local Windows/XAMPP testing only. Production uses the Procfile server.
+    socketio.run(app, host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=False, allow_unsafe_werkzeug=True)
