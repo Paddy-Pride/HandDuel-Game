@@ -202,7 +202,7 @@
     // stacking requests when a mobile connection is slow or the tab is hidden.
     polling = setInterval(() => {
       if (!document.hidden) refreshDashboard(true);
-    }, 1500);
+    }, 5000);
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && token) refreshDashboard(true);
@@ -531,13 +531,32 @@
 
   async function boot() {
     if (!token) { showGate(); setAuthMode('register'); return; }
-    try {
-      const result = await api('/me', null, 'GET');
-      window.HANDDUEL_USER = result.user;
-      showGame();
-      await refreshDashboard(true);
-      startPolling();
-    } catch (_) { token = null; localStorage.removeItem(TOKEN_KEY); showGate(); setAuthMode('login'); }
+    let lastError = null;
+    const retryDelays = [1500, 3000, 5000];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const result = await api('/me', null, 'GET');
+        window.HANDDUEL_USER = result.user;
+        showGame();
+        await refreshDashboard(true);
+        startPolling();
+        return;
+      } catch (error) {
+        // A 401 already clears the token in forceSignIn. Keep valid sessions
+        // when a free instance or database is merely waking from idle.
+        if (!token) return;
+        lastError = error;
+        if (attempt < retryDelays.length) {
+          await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+        }
+      }
+    }
+    showGate();
+    setAuthMode('login');
+    setMessage('auth-message',
+      'HandDuel is taking longer than usual to wake up. Your session is saved; please refresh in a moment.',
+      true);
+    console.warn('HandDuel startup could not reach the server:', lastError);
   }
   handleAccountLink().then(handled => { if (!handled) boot(); });
 })();
