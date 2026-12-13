@@ -1448,6 +1448,36 @@
     #screen-home .stat-card{padding:6px 8px}
   }
 
+
+  /* Keep the hand-selection screens centered and fully reachable. */
+  .screen:not(#screen-home) .content{width:100%;max-width:940px;margin:0 auto;min-height:0;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;justify-content:center;padding:clamp(12px,3vh,28px) clamp(14px,3vw,28px) 24px}
+  .screen:not(#screen-home) .content::-webkit-scrollbar{display:none}
+  #screen-create .section-title,#screen-guess .section-title{margin-top:0}
+  #screen-create .hands-stage,#screen-guess .hands-stage,#screen-reveal .hands-stage{min-height:240px;padding:24px 0}
+  #screen-create .actions,#screen-guess .actions{margin-top:14px}
+  #screen-create .btn,#screen-guess .btn{min-height:50px}
+  @media(max-width:700px){
+    .screen:not(#screen-home) .content{padding:10px 14px 18px;justify-content:center}
+    .screen:not(#screen-home) .hands-stage{min-height:210px;padding:18px 0;gap:clamp(10px,4vw,22px)}
+    .screen:not(#screen-home) .hand{width:clamp(108px,34vw,138px);height:clamp(150px,49vw,192px)}
+    #screen-create .stakes{gap:6px}
+    #screen-create .stake-pill{padding:10px 3px;font-size:12px}
+    #screen-create .challenge-visibility{margin:10px 0 12px;padding:11px 12px}
+    #screen-create .section-title,#screen-guess .section-title{margin-bottom:8px}
+    #screen-create .instruction,#screen-guess .instruction{font-size:12px}
+    #screen-create .actions,#screen-guess .actions{margin-top:10px}
+    #screen-reveal .result-banner{padding:12px 0 8px}
+    #screen-reveal .verdict{font-size:clamp(36px,10vw,48px)}
+  }
+  @media(max-height:700px){
+    .screen:not(#screen-home) .hands-stage{min-height:174px;padding:12px 0}
+    .screen:not(#screen-home) .hand{height:145px;width:106px}
+    #screen-create .challenge-visibility{margin:7px 0 8px;padding:9px 10px}
+    #screen-create .stake-pill{padding:8px 3px}
+    #screen-create .actions,#screen-guess .actions{margin-top:7px}
+    #screen-reveal .result-banner{padding:6px 0}
+  }
+
 </style>
 </head>
 <body>
