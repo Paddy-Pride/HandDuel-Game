@@ -213,8 +213,11 @@
       $('stat-wins').textContent = stats.wins;
       $('stat-losses').textContent = stats.losses;
       $('stat-rate').textContent = stats.win_rate == null ? '—' : `${stats.win_rate}%`;
-      $('daily-claim').disabled = !!dashboard?.daily_claimed;
-      $('daily-claim').textContent = dashboard?.daily_claimed ? 'Claimed today' : 'Claim +250';
+      const dailyCard = document.querySelector('.daily-card');
+      const rewardAlreadyClaimed = !!dashboard?.daily_claimed;
+      if (dailyCard) dailyCard.hidden = rewardAlreadyClaimed;
+      $('daily-claim').disabled = rewardAlreadyClaimed;
+      $('daily-claim').textContent = rewardAlreadyClaimed ? 'Claimed today' : 'Claim +250';
       $('sound-setting').textContent = this.state.soundEnabled ? 'ON' : 'OFF';
       $('sound-setting').setAttribute('aria-pressed', String(this.state.soundEnabled));
 
