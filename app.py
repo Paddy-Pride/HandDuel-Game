@@ -164,11 +164,45 @@ def pw_hash(password, salt=None):
 
 
 def send_account_email(recipient, subject, body):
-    api_key = os.environ.get('RESEND_API_KEY', '').strip()
-    if not api_key:
-        app.logger.warning('Account email not sent: RESEND_API_KEY is not configured.')
-        return False
+    # Prefer SendGrid for production delivery to any recipient. Resend remains
+    # as a fallback until the SendGrid key is configured on the hosting service.
+    sendgrid_key = os.environ.get('SENDGRID_API_KEY', '').strip()
+    if sendgrid_key:
+        sender_email = os.environ.get('SENDGRID_FROM_EMAIL', 'techlyf.inc@gmail.com').strip()
+        sender_name = os.environ.get('SENDGRID_FROM_NAME', 'HandDuel').strip()
+        payload = json.dumps({
+            'personalizations': [{'to': [{'email': recipient}]}],
+            'from': {'email': sender_email, 'name': sender_name},
+            'subject': subject,
+            'content': [{'type': 'text/plain', 'value': body}]
+        }).encode('utf-8')
+        req = urllib.request.Request(
+            'https://api.sendgrid.com/v3/mail/send',
+            data=payload,
+            headers={
+                'Authorization': f'Bearer {sendgrid_key}',
+                'Content-Type': 'application/json',
+                'User-Agent': 'HandDuel/1.0'
+            },
+            method='POST'
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as response:
+                app.logger.info('Account email accepted by SendGrid (HTTP %s).', response.status)
+                return response.status in (200, 202)
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode('utf-8', errors='replace')[:500]
+            app.logger.error('SendGrid rejected account email (HTTP %s): %s', error.code, detail)
+            return False
+        except Exception as error:
+            app.logger.error('SendGrid account email request failed: %s', str(error)[:300])
+            return False
 
+    # Temporary fallback for the existing Resend setup.
+    resend_key = os.environ.get('RESEND_API_KEY', '').strip()
+    if not resend_key:
+        app.logger.warning('Account email not sent: configure SENDGRID_API_KEY.')
+        return False
     sender = os.environ.get('RESEND_FROM', 'HandDuel <onboarding@resend.dev>').strip()
     payload = json.dumps({
         'from': sender,
@@ -180,7 +214,7 @@ def send_account_email(recipient, subject, body):
         'https://api.resend.com/emails',
         data=payload,
         headers={
-            'Authorization': f'Bearer {api_key}',
+            'Authorization': f'Bearer {resend_key}',
             'Content-Type': 'application/json',
             'User-Agent': 'HandDuel/1.0'
         },
@@ -192,7 +226,6 @@ def send_account_email(recipient, subject, body):
             app.logger.info('Account email accepted by Resend (id=%s).', result.get('id', 'unknown'))
             return True
     except urllib.error.HTTPError as error:
-        # Log only provider response details; never log the API key or request headers.
         detail = error.read().decode('utf-8', errors='replace')[:500]
         app.logger.error('Resend rejected account email (HTTP %s): %s', error.code, detail)
         return False
