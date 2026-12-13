@@ -1,5 +1,4 @@
-import os, re, secrets, sqlite3, hashlib, hmac, time, smtplib
-from email.message import EmailMessage
+import os, re, secrets, sqlite3, hashlib, hmac, time, json, urllib.request, urllib.error
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from functools import wraps
@@ -165,26 +164,40 @@ def pw_hash(password, salt=None):
 
 
 def send_account_email(recipient, subject, body):
-    username = os.environ.get('MAIL_USERNAME', '').strip()
-    password = os.environ.get('MAIL_PASSWORD', '').replace(' ', '').strip()
-    if not username or not password:
-        app.logger.warning('Account email not sent: mail configuration is incomplete.')
+    api_key = os.environ.get('RESEND_API_KEY', '').strip()
+    if not api_key:
+        app.logger.warning('Account email not sent: RESEND_API_KEY is not configured.')
         return False
-    message = EmailMessage()
-    message['Subject'] = subject
-    message['From'] = os.environ.get('MAIL_FROM', username)
-    message['To'] = recipient
-    message.set_content(body)
+
+    sender = os.environ.get('RESEND_FROM', 'HandDuel <onboarding@resend.dev>').strip()
+    payload = json.dumps({
+        'from': sender,
+        'to': [recipient],
+        'subject': subject,
+        'text': body
+    }).encode('utf-8')
+    req = urllib.request.Request(
+        'https://api.resend.com/emails',
+        data=payload,
+        headers={
+            'Authorization': f'Bearer {api_key}',
+            'Content-Type': 'application/json',
+            'User-Agent': 'HandDuel/1.0'
+        },
+        method='POST'
+    )
     try:
-        with smtplib.SMTP('smtp.gmail.com', 587, timeout=15) as smtp:
-            smtp.ehlo()
-            smtp.starttls()
-            smtp.ehlo()
-            smtp.login(username, password)
-            smtp.send_message(message)
-        return True
-    except Exception:
-        app.logger.exception('Account email delivery failed.')
+        with urllib.request.urlopen(req, timeout=20) as response:
+            result = json.loads(response.read().decode('utf-8') or '{}')
+            app.logger.info('Account email accepted by Resend (id=%s).', result.get('id', 'unknown'))
+            return True
+    except urllib.error.HTTPError as error:
+        # Log only provider response details; never log the API key or request headers.
+        detail = error.read().decode('utf-8', errors='replace')[:500]
+        app.logger.error('Resend rejected account email (HTTP %s): %s', error.code, detail)
+        return False
+    except Exception as error:
+        app.logger.error('Resend account email request failed: %s', str(error)[:300])
         return False
 
 
@@ -203,8 +216,12 @@ def send_verification_email(user_id, email, username):
     token = create_email_token(user_id, 'verify', 24 * 60 * 60)
     base = os.environ.get('APP_BASE_URL', 'https://handduel-ybu3.onrender.com').rstrip('/')
     link = f'{base}/?verify={token}'
-    return send_account_email(email, 'Verify your HandDuel email',
+    sent = send_account_email(email, 'Verify your HandDuel email',
         f'Hi {username},\\n\\nPlease verify your HandDuel email address using this link (valid for 24 hours):\\n{link}\\n\\nIf you did not create this account, you can ignore this email.')
+    if not sent:
+        db().execute("UPDATE email_tokens SET used_at=? WHERE user_id=? AND purpose='verify' AND used_at IS NULL", (int(time.time()), user_id))
+        db().commit()
+    return sent
 
 
 def pw_verify(password, stored):
@@ -374,8 +391,11 @@ def forgot_password():
         base = os.environ.get('APP_BASE_URL', 'https://handduel-ybu3.onrender.com').rstrip('/')
         link = f'{base}/?reset={token}'
         username = row['username']
-        send_account_email(row['email'], 'Reset your HandDuel password',
+        sent = send_account_email(row['email'], 'Reset your HandDuel password',
             f'Hi {username},\\n\\nA password reset was requested for your HandDuel account. Use this link within 1 hour:\\n{link}\\n\\nIf you did not request this, ignore this email.')
+        if not sent:
+            db().execute("UPDATE email_tokens SET used_at=? WHERE user_id=? AND purpose='reset' AND used_at IS NULL", (int(time.time()), row['id']))
+            db().commit()
     return jsonify(message='If an account matches that email, password reset instructions have been sent.')
 
 
