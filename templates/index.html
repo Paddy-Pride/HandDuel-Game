@@ -1247,6 +1247,67 @@
     overscroll-behavior: contain;
   }
 
+
+  /* Functional browsing panels: lists grow independently of the fixed game viewport. */
+  .section-title-action{justify-content:space-between;gap:12px}
+  .section-title-action::after{display:none}
+  .section-title-action .text-action{margin-left:auto}
+  .browse-backdrop{position:fixed;inset:0;z-index:1300;display:grid;place-items:center;padding:clamp(12px,3vw,28px);background:rgba(3,6,10,.84);backdrop-filter:blur(16px)}
+  .browse-backdrop[hidden]{display:none!important}
+  .browse-panel{width:min(100%,900px);max-height:min(92dvh,900px);display:flex;flex-direction:column;min-height:0;padding:clamp(16px,2.5vw,28px);border:1px solid var(--border-2);border-radius:22px;background:linear-gradient(155deg,#151c28,#0b1018 70%);box-shadow:0 28px 90px #000a}
+  .browse-head{display:flex;justify-content:space-between;align-items:center;gap:18px;flex:0 0 auto}
+  .browse-head h2{font-size:clamp(21px,3vw,28px);line-height:1.2}
+  .browse-head p{color:var(--muted);font-size:12px;margin-top:5px}
+  .browse-tabs{display:flex;gap:8px;margin:18px 0 12px;flex:0 0 auto}
+  .browse-tabs button{flex:1;padding:11px 14px;border:1px solid var(--border);border-radius:11px;background:var(--surface);color:var(--text-2);font:700 12px inherit;cursor:pointer}
+  .browse-tabs button.selected{border-color:rgba(52,211,153,.45);background:rgba(16,185,129,.12);color:var(--accent-3)}
+  .browse-list{overflow-y:auto;overscroll-behavior:contain;min-height:80px;padding-right:4px}
+  .browse-card{margin-bottom:8px}
+  .browse-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;flex:0 0 auto;color:var(--muted);font-size:12px}
+  .browse-foot .btn{width:auto;min-width:120px;padding:11px 16px}
+  .browse-foot button[hidden],.section-title-action button[hidden]{display:none}
+  .verification{display:none!important}
+  @media(min-width:900px){
+    .app{max-width:1240px}
+    .screen.active{width:100%}
+    #screen-home .content{max-width:1180px;padding:20px 34px 28px;margin:0 auto;width:100%;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(340px,.9fr);grid-template-rows:auto auto auto auto;gap:16px 24px;align-content:start}
+    #screen-home .welcome-hero{grid-column:1;grid-row:1 / span 2;min-height:250px}
+    #screen-home .stats-grid{grid-column:2;grid-row:1}
+    #screen-home .daily-card{grid-column:2;grid-row:2;align-self:stretch}
+    #screen-home #btn-create{grid-column:1 / -1;grid-row:3;margin:0}
+    #screen-home #active-section,#screen-home .section-title-action,#screen-home #open-list,#screen-home #history-section,#screen-home .footer-note{grid-column:1 / -1}
+    #screen-home #open-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    #screen-home #open-list .duel-card{margin:0}
+    #screen-home .section-title-action{margin-top:8px}
+    #screen-home #history-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    #screen-home #history-list .duel-card{margin:0}
+  }
+  @media(max-width:700px){
+    .topbar{gap:8px;padding:12px 14px 10px}
+    .topbar-right{gap:6px;flex-wrap:nowrap}
+    .topbar-right .icon-btn{flex:0 0 36px;width:36px;height:36px}
+    .balance{padding:7px 10px;white-space:nowrap}
+    .brand{white-space:nowrap}
+    #screen-home .content{padding:10px 14px 18px}
+    #screen-home .section-title{margin:14px 0 8px}
+    #screen-home .welcome-hero{padding:17px 18px}
+    #screen-home .stats-grid{gap:7px}
+    #screen-home .daily-card{gap:10px;padding:12px}
+    #screen-home .daily-copy small{display:none}
+    #screen-home .btn-create{padding:13px;margin:5px 0}
+    .browse-panel{max-height:94dvh;border-radius:17px}
+    .browse-card{padding:11px;gap:8px}
+    .browse-card .duel-stake{font-size:12px}
+  }
+  @media(max-width:390px){
+    .topbar{padding-inline:9px;gap:5px}
+    .brand{font-size:12px;letter-spacing:.7px}
+    .topbar-right{gap:3px}
+    .topbar-right .icon-btn{width:32px;height:32px;flex-basis:32px}
+    .balance{font-size:11px;padding:6px 7px;gap:4px}
+    #screen-home .content{padding-inline:11px}
+  }
+
 </style>
 </head>
 <body>
@@ -1348,11 +1409,11 @@
         <div id="active-list"></div>
       </div>
 
-      <div class="section-title">Open Challenges</div>
+      <div class="section-title section-title-action"><span>Open Challenges</span><button class="text-action" id="open-view-all" type="button">View all</button></div>
       <div id="open-list"></div>
 
       <div id="history-section" class="hidden">
-        <div class="section-title">Recent</div>
+        <div class="section-title section-title-action"><span>Recent Matches</span><button class="text-action" id="history-view-all" type="button">View all</button></div>
         <div id="history-list"></div>
       </div>
 
@@ -1499,6 +1560,14 @@
 
 </div>
 
+<div class="browse-backdrop" id="browse-backdrop" hidden>
+  <section class="browse-panel" role="dialog" aria-modal="true" aria-labelledby="browse-title">
+    <header class="browse-head"><div><span class="daily-kicker">THE ARENA</span><h2 id="browse-title">Browse</h2><p id="browse-summary">Loading…</p></div><button class="icon-btn" id="browse-close" type="button" aria-label="Close">×</button></header>
+    <div class="browse-tabs" role="tablist" aria-label="Browse challenges and history"><button id="browse-tab-lobby" class="selected" type="button" role="tab">Open challenges</button><button id="browse-tab-history" type="button" role="tab">Match history</button></div>
+    <div class="browse-list" id="browse-list" aria-live="polite"></div>
+    <div class="browse-foot"><span id="browse-count"></span><button class="btn btn-ghost" id="browse-more" type="button">Load more</button></div>
+  </section>
+</div>
 <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
 <div class="flying-paper" id="flying-paper"></div>
 
