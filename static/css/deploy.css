@@ -1,0 +1,76 @@
+.deploy-gate{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(5,8,13,.97);backdrop-filter:blur(18px)}
+.deploy-auth-card{width:min(100%,420px);padding:30px;background:#11151e;border:1px solid #2f3a4d;border-radius:22px;box-shadow:0 24px 80px #0009}
+.deploy-brand{font-weight:900;letter-spacing:2px;font-size:20px}.deploy-brand span{color:#34d399}
+.deploy-kicker{color:#34d399;font-size:10px;letter-spacing:2px;font-weight:800;margin:20px 0 8px}
+.deploy-auth-card h1{font-size:28px;margin-bottom:8px}.deploy-muted,.deploy-room-grid p,.deploy-note{color:#9ba8ba;font-size:13px;margin-bottom:18px}
+.deploy-auth-card label{display:block;color:#cbd5e1;font-size:12px;margin:14px 0 6px}
+.deploy-auth-card input,.deploy-hub input{width:100%;padding:13px 14px;border:1px solid #344155;border-radius:11px;background:#090d14;color:#eef3fa;outline:none}
+.deploy-auth-card input:focus,.deploy-hub input:focus{border-color:#34d399}
+.deploy-auth-card form .btn{margin-top:20px}.deploy-switch{font-size:13px;color:#9ba8ba;text-align:center;margin-top:18px}
+.deploy-switch button,.deploy-userline button{border:0;background:none;color:#34d399;font-weight:700;cursor:pointer}
+.deploy-message{font-size:13px;color:#fda4af;margin-top:12px;min-height:20px}
+.deploy-hub{position:fixed;inset:0;z-index:900;display:grid;place-items:center;padding:18px;background:#05080df2;backdrop-filter:blur(15px)}
+.deploy-hub[hidden],.deploy-gate[hidden]{display:none!important}
+.deploy-hub-inner{width:min(100%,680px);padding:25px;background:#11151e;border:1px solid #2f3a4d;border-radius:22px}
+.deploy-hub-head{display:flex;justify-content:space-between;align-items:center}.deploy-hub-head strong{letter-spacing:1.5px}.deploy-hub-head small{display:block;color:#94a3b8;font-size:12px;margin-top:4px}
+.deploy-hub-head>button{background:none;border:0;color:#e2e8f0;font-size:28px;cursor:pointer}
+.deploy-userline{font-size:12px;color:#9ba8ba;margin:16px 0}.deploy-room-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.deploy-room-grid section{padding:18px;border:1px solid #293548;border-radius:15px;background:#0c111a}
+.deploy-room-grid h3{font-size:15px;margin-bottom:8px}.deploy-room-grid .btn{margin-top:12px}
+.deploy-code{font-size:28px;letter-spacing:7px;font-weight:900;color:#34d399;text-align:center;padding:18px 0}
+.deploy-room-status{padding:15px;margin-top:16px;border-radius:12px;background:#0a1018;border:1px solid #293548;color:#cbd5e1;font-size:13px}
+.deploy-room-actions{display:flex;gap:10px;margin-top:10px}.deploy-room-actions .btn{flex:1}
+.deploy-note{margin:16px 0 0;font-size:11px}
+.friend-launcher{position:fixed;right:18px;bottom:18px;z-index:100;background:#34d399;color:#052e22;border:0;border-radius:999px;padding:12px 20px;font-weight:800;box-shadow:0 8px 28px #0008;cursor:pointer}
+@media(max-width:560px){.deploy-room-grid{grid-template-columns:1fr}.deploy-hub-inner{padding:18px}.deploy-room-grid section{padding:14px}}
+/* Account and friend controls are aligned with the existing top navigation. */
+.friend-icon-btn,.account-icon-btn{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;padding:0;border:1px solid rgba(148,163,184,.18);border-radius:13px;background:rgba(17,24,39,.72);color:#dbe7f3}
+.friend-icon-btn svg,.account-icon-btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.friend-icon-btn:hover,.account-icon-btn:hover{border-color:rgba(52,211,153,.55);color:#6ee7b7}
+.deploy-hub{z-index:1100;overflow-y:auto;align-items:center}
+.deploy-friends-panel{width:min(100%,620px);margin:auto;padding:26px;max-height:min(92vh,760px);overflow-y:auto}
+.deploy-userline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0 18px;border-bottom:1px solid rgba(148,163,184,.12)}
+.deploy-userline b{color:#f1f5f9}
+.deploy-invite-card{margin-top:20px;padding:22px;border:1px solid rgba(52,211,153,.24);border-radius:18px;background:linear-gradient(145deg,rgba(16,185,129,.09),rgba(12,17,26,.94) 55%)}
+.deploy-card-kicker{color:#34d399;font-size:10px;font-weight:900;letter-spacing:2px}
+.deploy-invite-card h3{margin:7px 0;color:#f8fafc;font-size:20px}
+.deploy-invite-card p,.deploy-friend-help p{margin:0;color:#9ba8ba;font-size:13px;line-height:1.6}
+.deploy-code-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:16px}
+.deploy-code-entry input{text-transform:uppercase;letter-spacing:4px;font-weight:900;text-align:center;min-width:0;padding:13px;border:1px solid #344155;border-radius:11px;background:#080d14;color:#eafff5}
+.deploy-code-entry .btn{white-space:nowrap;padding-inline:17px}
+.deploy-friend-help{display:flex;gap:14px;align-items:flex-start;margin-top:16px;padding:17px;border:1px solid rgba(148,163,184,.14);border-radius:15px;background:#0c111a}
+.deploy-help-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:12px;background:rgba(52,211,153,.12);color:#34d399;font-size:22px}
+.deploy-friend-help strong{display:block;color:#e5edf7;font-size:14px;margin-bottom:5px}
+.deploy-hub-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px;color:#718096;font-size:11px}
+.deploy-hub-foot button{border:0;background:none;color:#fda4af;font-size:11px;font-weight:700;cursor:pointer}
+.deploy-message.is-error{color:#fda4af}.deploy-message.is-success{color:#6ee7b7}
+.active-online-card{flex-wrap:wrap}
+.active-online-card .accept-chip{margin-left:4px}
+.result-won{color:#34d399!important;border-color:rgba(52,211,153,.45)!important}
+.result-lost{color:#fb7185!important;border-color:rgba(251,113,133,.45)!important}
+#account-gate{z-index:1200}
+@media(max-width:560px){
+ .deploy-friends-panel{padding:18px;max-height:94vh}
+ .deploy-code-entry{grid-template-columns:1fr}
+ .deploy-code-entry .btn{width:100%}
+ .deploy-hub-foot{align-items:flex-start;flex-direction:column}
+ .friend-icon-btn,.account-icon-btn{width:38px;height:38px;flex-basis:38px}
+}
+.challenge-visibility{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:14px 0 18px;padding:14px 15px;border:1px solid rgba(148,163,184,.16);border-radius:14px;background:rgba(15,23,42,.55)}
+.challenge-visibility strong{display:block;color:#e5edf7;font-size:12px}
+.challenge-visibility small{display:block;margin-top:4px;color:#8291a5;font-size:10px}
+.visibility-options{display:flex;gap:5px;padding:4px;border-radius:11px;background:#080d14}
+.visibility-options button{padding:9px 11px;border:1px solid transparent;border-radius:8px;background:transparent;color:#94a3b8;font-size:10px;font-weight:800;white-space:nowrap;cursor:pointer}
+.visibility-options button.selected{border-color:rgba(52,211,153,.28);background:rgba(52,211,153,.12);color:#6ee7b7}
+@media(max-width:560px){.challenge-visibility{align-items:flex-start;flex-direction:column}.visibility-options{width:100%}.visibility-options button{flex:1}}
+@media(max-width:390px){
+ .topbar{padding:12px 10px 10px}
+ .topbar-right{gap:4px}
+ #sound-toggle{display:none}
+ .topbar-right>.icon-btn:not(.friend-icon-btn):not(.account-icon-btn){width:32px;height:32px}
+ .friend-icon-btn,.account-icon-btn{width:34px;height:34px;flex-basis:34px}
+ .balance{gap:5px;padding:7px 9px;font-size:12px}
+ .balance .coin-dot{width:13px;height:13px}
+ .brand{font-size:14px;gap:6px;letter-spacing:1px}
+ .brand-mark{width:23px;height:23px}
+}

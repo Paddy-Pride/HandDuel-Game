@@ -1,0 +1,393 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const TOKEN_KEY = 'handduel_token';
+  const LEGACY_GAME_KEY = 'handduel-state-v3';
+  let token = localStorage.getItem(TOKEN_KEY);
+  let authMode = 'login';
+  let dashboard = null;
+  let activeGuess = null;
+  let polling = null;
+  let lastHandledResult = sessionStorage.getItem('handduel_last_result') || '';
+
+  const api = async (path, body = null, method = 'GET') => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`/api${path}`, {
+      method, headers,
+      ...(body !== null ? { body: JSON.stringify(body) } : {})
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401) forceSignIn();
+      throw new Error(data.error || 'Request failed. Please try again.');
+    }
+    return data;
+  };
+  window.HandDuelAPI = { api, get token() { return token; }, get dashboard() { return dashboard; } };
+
+  function setMessage(id, text, bad = false) {
+    const el = $(id); if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('is-error', !!bad);
+    el.classList.toggle('is-success', !!text && !bad);
+  }
+  function showGate() {
+    $('account-gate').hidden = false;
+    $('friend-hub').hidden = true;
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  }
+  function showGame() {
+    $('account-gate').hidden = true;
+    if (window.HANDDUEL_USER) {
+      $('signed-in-name').textContent = window.HANDDUEL_USER.username;
+      const name = $('player-name-display');
+      if (name) name.textContent = window.HANDDUEL_USER.username;
+    }
+    if (typeof Game !== 'undefined') {
+      Game.state.playerName = window.HANDDUEL_USER?.username || 'Player';
+      Game.renderHome();
+      if (!document.querySelector('.screen.active')) Game.showScreen('home');
+    }
+  }
+  function forceSignIn() {
+    token = null;
+    localStorage.removeItem(TOKEN_KEY);
+    window.HANDDUEL_USER = null;
+    if (polling) clearInterval(polling);
+    showGate();
+    setAuthMode('login');
+    setMessage('auth-message', 'Your session expired. Please sign in again.', true);
+  }
+  function setAuthMode(mode) {
+    authMode = mode;
+    $('auth-heading').textContent = mode === 'register' ? 'Create your account' : 'Welcome back';
+    $('auth-username').hidden = mode !== 'register';
+    $('auth-username').required = mode === 'register';
+    $('auth-password').autocomplete = mode === 'register' ? 'new-password' : 'current-password';
+    $('auth-submit').textContent = mode === 'register' ? 'Create account' : 'Sign in';
+    $('auth-switch-label').textContent = mode === 'register' ? 'Already registered?' : 'New to HandDuel?';
+    $('auth-switch').textContent = mode === 'register' ? 'Sign in' : 'Create account';
+    setMessage('auth-message', '');
+  }
+
+  $('auth-switch').addEventListener('click', () => setAuthMode(authMode === 'register' ? 'login' : 'register'));
+  $('auth-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const payload = { email: $('auth-email').value.trim(), password: $('auth-password').value };
+    if (authMode === 'register') payload.username = $('auth-username').value.trim();
+    $('auth-submit').disabled = true;
+    try {
+      const result = await api(authMode === 'register' ? '/auth/register' : '/auth/login', payload, 'POST');
+      token = result.token;
+      localStorage.setItem(TOKEN_KEY, token);
+      window.HANDDUEL_USER = result.user;
+      $('auth-form').reset();
+      setMessage('auth-message', '');
+      showGame();
+      await refreshDashboard(true);
+      startPolling();
+    } catch (error) { setMessage('auth-message', error.message, true); }
+    finally { $('auth-submit').disabled = false; }
+  });
+
+  async function signOut() {
+    try { if (token) await api('/logout', {}, 'POST'); } catch (_) {}
+    token = null;
+    dashboard = null;
+    activeGuess = null;
+    localStorage.removeItem(TOKEN_KEY);
+    window.HANDDUEL_USER = null;
+    if (polling) clearInterval(polling);
+    polling = null;
+    $('friend-hub').hidden = true;
+    showGate();
+    setAuthMode('login');
+    setMessage('auth-message', 'You have signed out.');
+  }
+  $('logout-btn').addEventListener('click', signOut);
+  $('account-signout-bottom').addEventListener('click', signOut);
+  $('account-open').addEventListener('click', () => {
+    $('friend-hub').hidden = false;
+    $('join-code').focus();
+  });
+  $('friend-hub-open').addEventListener('click', () => { $('friend-hub').hidden = false; });
+  $('hub-close').addEventListener('click', () => { $('friend-hub').hidden = true; });
+  $('friend-hub').addEventListener('click', e => { if (e.target.id === 'friend-hub') $('friend-hub').hidden = true; });
+
+  $('join-room-btn').addEventListener('click', async () => {
+    const code = $('join-code').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) { setMessage('room-status', 'Enter the six-character invite code.', true); return; }
+    $('join-room-btn').disabled = true;
+    try {
+      const result = await api(`/challenges/code/${encodeURIComponent(code)}`, null, 'GET');
+      $('friend-hub').hidden = true;
+      Game.startGuess(result.challenge);
+    } catch (error) { setMessage('room-status', error.message, true); }
+    finally { $('join-room-btn').disabled = false; }
+  });
+  $('join-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
+
+  async function refreshDashboard(quiet = false) {
+    if (!token) return;
+    try {
+      const data = await api('/dashboard', null, 'GET');
+      dashboard = data;
+      window.HANDDUEL_USER = data.user;
+      if (typeof Game !== 'undefined') {
+        Game.state.coins = data.user.balance;
+        Game.state.playerName = data.user.username;
+        Game.state.wins = data.stats.wins;
+        Game.state.losses = data.stats.losses;
+        Game.state.dailyClaimDate = data.daily_claimed ? 'claimed' : null;
+        Game.renderHome();
+      }
+      handleNewResults(data.history || []);
+      if (!quiet) setMessage('room-status', '');
+    } catch (error) { if (!quiet) console.warn(error); }
+  }
+  function handleNewResults(history) {
+    const latest = history.find(item => item.status === 'settled' && item.result && item.is_creator);
+    if (!latest || latest.id === lastHandledResult) return;
+    // The accepting player sees the reveal immediately; poll for the creator's result.
+    if (latest.is_creator) {
+      lastHandledResult = latest.id;
+      sessionStorage.setItem('handduel_last_result', latest.id);
+      const result = {
+        id: latest.id, stake: latest.stake, commitment: latest.commitment,
+        hand: latest.result.hand, salt: latest.result.salt, guess: latest.result.guess,
+        winner_id: latest.result.winner_id, verified: latest.result.verified,
+        opponentName: latest.opponent?.username || latest.opponent_name || 'Opponent'
+      };
+      Game.runReveal(result, 'creator');
+    }
+  }
+  function startPolling() {
+    if (polling) clearInterval(polling);
+    polling = setInterval(() => refreshDashboard(true), 3000);
+  }
+
+  // The original prototype's browser-only balances, bot opponents and simulated Server
+  // are deliberately bypassed. The authenticated API is the source of truth.
+  if (typeof Game !== 'undefined') {
+    Game.load = function () {
+      localStorage.removeItem(LEGACY_GAME_KEY); // discard old demo coins/history, never migrate them into accounts
+      this.state.coins = window.HANDDUEL_USER?.balance ?? 10000;
+      this.state.wins = dashboard?.stats?.wins || 0; this.state.losses = dashboard?.stats?.losses || 0; this.state.streak = 0;
+      this.state.history = []; this.state.dailyClaimDate = null;
+      this.state.playerName = window.HANDDUEL_USER?.username || 'Player';
+      this.state.soundEnabled = localStorage.getItem('handduel_sound') !== 'off';
+      this.state.myActiveDuelId = null; this.state.myDuelRole = null;
+      this.state.selectedStake = 500; this.state.selectedHand = null;
+      this.state.guessSelection = null; this.state.busy = false;
+    };
+    Game.save = function () { localStorage.setItem('handduel_sound', this.state.soundEnabled ? 'on' : 'off'); };
+    Game.ensureLobby = function () {};
+    Game.reset = function () {
+      localStorage.removeItem(LEGACY_GAME_KEY);
+      toast('Old demo data removed. Your account balance and match history are unchanged.');
+    };
+    Game.renderHome = function () {
+      this.refreshBalances();
+      const user = window.HANDDUEL_USER;
+      if (!user) return;
+      this.state.playerName = user.username;
+      $('player-name-display').textContent = user.username;
+      $('signed-in-name').textContent = user.username;
+      const stats = dashboard?.stats || { wins: 0, losses: 0, win_rate: null };
+      $('stat-wins').textContent = stats.wins;
+      $('stat-losses').textContent = stats.losses;
+      $('stat-rate').textContent = stats.win_rate == null ? '—' : `${stats.win_rate}%`;
+      $('daily-claim').disabled = !!dashboard?.daily_claimed;
+      $('daily-claim').textContent = dashboard?.daily_claimed ? 'Claimed today' : 'Claim +250';
+      $('sound-toggle').textContent = this.state.soundEnabled ? '♫' : '♪̸';
+      $('sound-setting').textContent = this.state.soundEnabled ? 'ON' : 'OFF';
+      $('sound-setting').setAttribute('aria-pressed', String(this.state.soundEnabled));
+
+      const activeList = $('active-list'); activeList.innerHTML = '';
+      const activeItems = dashboard?.active_challenges || [];
+      $('active-section').classList.toggle('hidden', !activeItems.length);
+      activeItems.forEach(challenge => {
+        const own = challenge.is_creator;
+        const card = document.createElement('div'); card.className = 'duel-card active-online-card';
+        const title = own ? 'Your challenge is live' : `${challenge.creator.username} challenged you`;
+        card.innerHTML = `<div class="avatar">${own ? '↗' : escapeHtml(challenge.creator.username.slice(0,1).toUpperCase())}</div>
+          <div class="duel-info"><div class="duel-name"><span class="status-dot"></span>${escapeHtml(title)}</div>
+          <div class="duel-meta">${own ? `${challenge.visibility === 'private' ? 'Invite-only' : 'Open lobby'} · Code: <b>${escapeHtml(challenge.invite_code || '—')}</b>` : 'Waiting for the challenge to be completed'}</div></div>
+          <div class="duel-stake"><div class="coin-dot"></div>${this.formatCoins(challenge.stake)}</div>`;
+        if (own) {
+          const cancel = document.createElement('button'); cancel.className = 'accept-chip'; cancel.textContent = 'Cancel';
+          cancel.addEventListener('click', async e => { e.stopPropagation(); try { await api(`/challenges/${challenge.id}/cancel`, {}, 'POST'); await refreshDashboard(true); toast('Challenge cancelled. Stake returned.'); } catch (err) { toast(err.message); } });
+          card.appendChild(cancel);
+          const copy = document.createElement('button'); copy.className = 'accept-chip'; copy.textContent = 'Copy code';
+          copy.addEventListener('click', async e => { e.stopPropagation(); await navigator.clipboard.writeText(challenge.invite_code); toast('Invite code copied.'); });
+          card.appendChild(copy);
+        }
+        activeList.appendChild(card);
+      });
+
+      const openList = $('open-list'); openList.innerHTML = '';
+      const open = dashboard?.open_challenges || [];
+      if (!open.length) openList.innerHTML = '<div class="empty-state"><div class="glyph"></div>No player challenges are waiting right now. Create one and invite a friend.</div>';
+      open.slice(0, 12).forEach(challenge => {
+        const name = challenge.creator?.username || 'Player';
+        const card = document.createElement('div'); card.className = 'duel-card';
+        const canAfford = user.balance >= challenge.stake && !activeItems.length;
+        card.innerHTML = `<div class="avatar">${escapeHtml(name.slice(0,1).toUpperCase())}</div>
+          <div class="duel-info"><div class="duel-name">${escapeHtml(name)}</div><div class="duel-meta">Live player challenge</div></div>
+          <div class="duel-stake"><div class="coin-dot"></div>${this.formatCoins(challenge.stake)}</div>
+          <button class="accept-chip" ${canAfford ? '' : 'disabled'}>${canAfford ? 'Solve' : 'Unavailable'}</button>`;
+        if (canAfford) card.querySelector('button').addEventListener('click', () => this.startGuess(challenge));
+        openList.appendChild(card);
+      });
+
+      const createBtn = $('btn-create');
+      if (activeItems.length) { createBtn.disabled = true; createBtn.textContent = 'Finish your active challenge first'; }
+      else if (user.balance < 500) { createBtn.disabled = true; createBtn.textContent = 'Not enough coins'; }
+      else { createBtn.disabled = false; createBtn.textContent = 'Create Duel'; }
+
+      const historyList = $('history-list'); historyList.innerHTML = '';
+      const history = (dashboard?.history || []).filter(x => x.status === 'settled');
+      $('history-section').classList.toggle('hidden', !history.length);
+      history.slice(0, 5).forEach(item => {
+        const won = item.won;
+        const other = (item.is_creator ? item.opponent?.username : item.creator?.username) || item.opponent_name || 'Opponent';
+        const card = document.createElement('div'); card.className = 'duel-card';
+        card.innerHTML = `<div class="avatar ${won ? 'result-won' : 'result-lost'}">${won ? 'W' : 'L'}</div>
+          <div class="duel-info"><div class="duel-name">${won ? 'Won' : 'Lost'} vs ${escapeHtml(other)}</div>
+          <div class="duel-meta">${item.result?.guess === item.result?.hand ? 'Correct guess' : 'Wrong guess'}</div></div>
+          <div class="duel-stake">${won ? '+' : '-'}${this.formatCoins(item.stake)}</div>`;
+        historyList.appendChild(card);
+      });
+    };
+    Game.startCreate = function () {
+      if (!window.HANDDUEL_USER) { showGate(); return; }
+      if ((dashboard?.active_challenges || []).length) { toast('Finish or cancel your active challenge first.'); return; }
+      if (this.state.coins < 500) { toast('You need at least 500 virtual coins.'); return; }
+      this.state.selectedStake = [500,1000,2000,5000].filter(n => n <= this.state.coins).pop() || 500;
+      this.state.selectedHand = null;
+      this.state.challengeVisibility = 'public';
+      $('visibility-public').classList.add('selected'); $('visibility-private').classList.remove('selected');
+      $('visibility-public').setAttribute('aria-pressed', 'true'); $('visibility-private').setAttribute('aria-pressed', 'false');
+      this.renderStakeSelector(); this.renderCreateHands(); this.showScreen('create');
+      $('btn-post').disabled = true; $('btn-post').textContent = 'Post Challenge';
+      $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
+    };
+    Game.postChallenge = async function () {
+      if (!this.state.selectedHand || this.state.busy) return;
+      this.state.busy = true; $('btn-post').disabled = true; $('btn-post').textContent = 'Posting challenge…';
+      try {
+        const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
+        this.state.coins = result.balance;
+        this.state.busy = false;
+        await refreshDashboard(true);
+        this.renderHome(); this.showScreen('home');
+        $('friend-hub').hidden = false;
+        setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
+        toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
+      } catch (error) { this.state.busy = false; toast(error.message); $('btn-post').disabled = false; this.updatePostButton(); }
+    };
+    Game.startGuess = function (challenge) {
+      if (this.state.busy) return;
+      if (typeof challenge === 'string') { toast('Refresh the lobby and select a live challenge.'); return; }
+      activeGuess = challenge; this.state.guessSelection = null;
+      this.showScreen('guess');
+      $('guess-opponent').textContent = `${challenge.creator.username} challenged you`;
+      $('guess-stake-display').querySelector('span').textContent = this.formatCoins(challenge.stake);
+      const stage = $('guess-stage'); stage.classList.add('shuffling');
+      stage.querySelectorAll('.hand').forEach(hand => {
+        hand.classList.remove('selected','revealed','has-paper','faded','locked','picking'); hand.style.opacity = '';
+        hand.onclick = () => this.selectGuess(hand, challenge);
+      });
+      $('btn-confirm-guess').disabled = true; $('btn-confirm-guess').textContent = 'Pick a Hand';
+      $('guess-instruction').textContent = 'Which hand is hiding the paper?';
+    };
+    Game.submitGuess = async function (challenge) {
+      if (this.state.busy || !this.state.guessSelection) return;
+      this.state.busy = true; const btn = $('btn-confirm-guess'); btn.disabled = true; btn.textContent = 'Submitting…';
+      try {
+        const result = await api(`/challenges/${challenge.id}/accept`, { guess: this.state.guessSelection, invite_code: challenge.invite_code || '' }, 'POST');
+        this.state.coins = result.balance;
+        const c = result.challenge;
+        const reveal = { id:c.id, stake:c.stake, commitment:c.commitment, hand:c.result.hand,
+          salt:c.result.salt, guess:c.result.guess, winner_id:c.result.winner_id,
+          verified:c.result.verified, opponentName:c.creator.username };
+        this.state.busy = false; activeGuess = null;
+        await refreshDashboard(true);
+        this.runReveal(reveal, 'challenger');
+      } catch (error) { this.state.busy = false; btn.disabled = false; btn.textContent = 'Confirm choice'; toast(error.message); }
+    };
+    Game.runReveal = async function (duel, role) {
+      if (!duel || !duel.hand) return;
+      const uid = window.HANDDUEL_USER?.id;
+      const won = duel.winner_id === uid;
+      this.showScreen('reveal');
+      const stage = $('reveal-stage'); stage.classList.remove('shuffling','shaking');
+      const hands = stage.querySelectorAll('.hand');
+      hands.forEach(hand => { hand.classList.remove('revealed','has-paper','selected','faded','locked','picking'); hand.style.opacity=''; hand.classList.add('revealed'); if (hand.dataset.side === duel.hand) hand.classList.add('has-paper'); });
+      $('result-banner').classList.remove('show'); $('reveal-actions').style.opacity='0'; $('reveal-actions').style.pointerEvents='none';
+      $('commitment-val').textContent = (duel.commitment || '—').slice(0,20) + '…';
+      $('revealed-val').textContent = duel.hand.toUpperCase();
+      const computed = sha256Sync(`${duel.hand}:${duel.salt}`);
+      $('computed-val').textContent = computed.slice(0,20) + (duel.verified ? ' · VERIFIED' : ' · CHECK FAILED');
+      $('computed-val').classList.toggle('match', !!duel.verified); $('computed-val').classList.toggle('fail', !duel.verified);
+      $('verification-box').classList.add('show'); $('reveal-instruction').textContent = 'Challenge settled';
+      $('verdict-text').textContent = won ? 'YOU WIN' : 'YOU LOST';
+      $('verdict-text').className = `verdict ${won ? 'win' : 'lose'}`;
+      $('verdict-sub').textContent = role === 'challenger'
+        ? `You chose ${duel.guess}. The paper was in the ${duel.hand} hand.`
+        : `${duel.opponentName || 'Your opponent'} chose ${duel.guess}. The paper was in the ${duel.hand} hand.`;
+      $('payout-chip').classList.toggle('negative', !won);
+      $('payout-amount').textContent = `${won ? '+' : '-'}${this.formatCoins(duel.stake)}`;
+      $('result-banner').classList.add('show');
+      if (won) { AudioFX.play('win'); spawnParticles(window.innerWidth/2, window.innerHeight*.4); } else AudioFX.play('lose');
+      $('reveal-actions').style.opacity = '1'; $('reveal-actions').style.pointerEvents = 'auto';
+      $('btn-play-again').onclick = async () => { await refreshDashboard(true); this.renderHome(); this.showScreen('home'); };
+      await refreshDashboard(true);
+    };
+  }
+
+  // Account display names are real account usernames, not per-browser demo labels.
+  window.saveSettings = async function () {
+    const username = $('player-name-input').value.trim().replace(/\s+/g, '_');
+    try {
+      const result = await api('/profile', { username }, 'PATCH');
+      window.HANDDUEL_USER = result.user;
+      await refreshDashboard(true);
+      $('settings-backdrop').hidden = true;
+      toast('Your account username has been updated.');
+    } catch (error) { toast(error.message); }
+  };
+
+  function setVisibility(value) {
+    if (typeof Game === 'undefined') return;
+    Game.state.challengeVisibility = value;
+    $('visibility-public').classList.toggle('selected', value === 'public');
+    $('visibility-private').classList.toggle('selected', value === 'private');
+    $('visibility-public').setAttribute('aria-pressed', String(value === 'public'));
+    $('visibility-private').setAttribute('aria-pressed', String(value === 'private'));
+  }
+  $('visibility-public').addEventListener('click', () => setVisibility('public'));
+  $('visibility-private').addEventListener('click', () => setVisibility('private'));
+
+  $('daily-claim').addEventListener('click', async () => {
+    try { const result = await api('/daily-claim', {}, 'POST'); await refreshDashboard(true); toast(`+${result.amount} virtual coins added to your account.`); }
+    catch (error) { toast(error.message); }
+  });
+  $('reset-link').addEventListener('click', event => {
+    event.preventDefault();
+    if (confirm('Remove old demo-only data stored in this browser? Your HandDuel account, balance and real match history will not be deleted.')) Game.reset();
+  });
+
+  async function boot() {
+    if (!token) { showGate(); setAuthMode('register'); return; }
+    try {
+      const result = await api('/me', null, 'GET');
+      window.HANDDUEL_USER = result.user;
+      showGame();
+      await refreshDashboard(true);
+      startPolling();
+    } catch (_) { token = null; localStorage.removeItem(TOKEN_KEY); showGate(); setAuthMode('login'); }
+  }
+  boot();
+})();
