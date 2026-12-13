@@ -47,6 +47,18 @@ def db():
     return g.db
 
 
+def lock_user_row(connection, user_id):
+    """Serialize balance/challenge actions for one account on PostgreSQL."""
+    suffix = ' FOR UPDATE' if DATABASE_URL else ''
+    return connection.execute('SELECT id FROM users WHERE id=?' + suffix, (user_id,)).fetchone()
+
+
+def select_challenge_for_update(connection, challenge_id):
+    """Lock a challenge while another player is accepting or cancelling it."""
+    suffix = ' FOR UPDATE' if DATABASE_URL else ''
+    return connection.execute('SELECT * FROM challenges WHERE id=?' + suffix, (challenge_id,)).fetchone()
+
+
 @app.teardown_appcontext
 def close_db(_):
     conn = g.pop('db', None)
@@ -187,11 +199,20 @@ def expire_open_challenges():
     now = int(time.time())
     c = db()
     rows = c.execute("SELECT id,creator_id,stake FROM challenges WHERE status='open' AND expires_at<=?", (now,)).fetchall()
+    changed = False
     for row in rows:
-        c.execute('UPDATE users SET balance=balance+? WHERE id=?', (row['stake'], row['creator_id']))
-        c.execute("UPDATE challenges SET status='expired' WHERE id=? AND status='open'", (row['id'],))
-    if rows:
+        updated = c.execute(
+            "UPDATE challenges SET status='expired' WHERE id=? AND status='open' AND expires_at<=?",
+            (row['id'], now)
+        )
+        # Refund only when this request actually transitioned the challenge.
+        if updated.rowcount == 1:
+            c.execute('UPDATE users SET balance=balance+? WHERE id=?', (row['stake'], row['creator_id']))
+            changed = True
+    if changed:
         c.commit()
+    else:
+        c.rollback()
 
 
 def challenge_view(row, viewer_id, include_result=False, reveal_code=False):
@@ -379,6 +400,9 @@ def create_challenge():
     if hand not in ('left', 'right'): return fail('Choose the hand that hides the paper.')
     c = db(); uid = g.user['id']; now = int(time.time())
     c.execute('BEGIN IMMEDIATE')
+    # Lock the account so two simultaneous create requests cannot both pass
+    # the one-open-challenge check or spend the same available balance.
+    lock_user_row(c, uid)
     existing = c.execute("SELECT id FROM challenges WHERE status='open' AND creator_id=?", (uid,)).fetchone()
     if existing:
         c.rollback(); return fail('You already have a live challenge. Cancel it or wait for someone to accept it.', 409)
@@ -407,7 +431,10 @@ def accept_challenge(challenge_id):
     if guess not in ('left', 'right'): return fail('Choose left or right.')
     c = db(); uid = g.user['id']; now = int(time.time())
     c.execute('BEGIN IMMEDIATE')
-    row = c.execute('SELECT * FROM challenges WHERE id=?', (challenge_id,)).fetchone()
+    # Serialize actions by this player, then lock the target challenge. This
+    # prevents double acceptance and concurrent spending from the same account.
+    lock_user_row(c, uid)
+    row = select_challenge_for_update(c, challenge_id)
     if not row or row['status'] != 'open' or row['expires_at'] <= now:
         c.rollback(); return fail('This challenge is no longer available.', 404)
     if row['creator_id'] == uid:
@@ -422,8 +449,13 @@ def accept_challenge(challenge_id):
     c.execute('UPDATE users SET balance=balance-? WHERE id=?', (row['stake'], uid))
     winner = uid if guess == row['hidden_hand'] else row['creator_id']
     now = int(time.time())
-    c.execute("UPDATE challenges SET opponent_id=?,opponent_guess=?,winner_id=?,status='settled',settled_at=? WHERE id=? AND status='open'",
-              (uid, guess, winner, now, challenge_id))
+    changed = c.execute(
+        "UPDATE challenges SET opponent_id=?,opponent_guess=?,winner_id=?,status='settled',settled_at=? WHERE id=? AND status='open' AND expires_at>?",
+        (uid, guess, winner, now, challenge_id, now)
+    )
+    if changed.rowcount != 1:
+        c.rollback()
+        return fail('This challenge was just taken by another player. Refresh the lobby and choose another.', 409)
     pot = row['stake'] * 2
     c.execute('UPDATE users SET balance=balance+? WHERE id=?', (pot, winner))
     c.commit()
@@ -455,10 +487,14 @@ def get_challenge(challenge_id):
 @login_required
 def cancel_challenge(challenge_id):
     c = db(); uid = g.user['id']; c.execute('BEGIN IMMEDIATE')
-    row = c.execute('SELECT * FROM challenges WHERE id=?', (challenge_id,)).fetchone()
+    lock_user_row(c, uid)
+    row = select_challenge_for_update(c, challenge_id)
     if not row or row['creator_id'] != uid or row['status'] != 'open':
         c.rollback(); return fail('Only your own open challenge can be cancelled.', 409)
-    c.execute("UPDATE challenges SET status='cancelled' WHERE id=? AND status='open'", (challenge_id,))
+    changed = c.execute("UPDATE challenges SET status='cancelled' WHERE id=? AND status='open'", (challenge_id,))
+    if changed.rowcount != 1:
+        c.rollback()
+        return fail('This challenge has already been accepted or closed.', 409)
     c.execute('UPDATE users SET balance=balance+? WHERE id=?', (row['stake'], uid)); c.commit()
     return jsonify(ok=True, balance=c.execute('SELECT balance FROM users WHERE id=?', (uid,)).fetchone()['balance'])
 
