@@ -217,7 +217,7 @@ def send_verification_email(user_id, email, username):
     base = os.environ.get('APP_BASE_URL', 'https://handduel-ybu3.onrender.com').rstrip('/')
     link = f'{base}/?verify={token}'
     sent = send_account_email(email, 'Verify your HandDuel email',
-        f'Hi {username},\\n\\nPlease verify your HandDuel email address using this link (valid for 24 hours):\\n{link}\\n\\nIf you did not create this account, you can ignore this email.')
+        f'Hi {username},\n\nPlease verify your HandDuel email address using this link (valid for 24 hours):\n{link}\n\nIf you did not create this account, you can ignore this email.')
     if not sent:
         db().execute("UPDATE email_tokens SET used_at=? WHERE user_id=? AND purpose='verify' AND used_at IS NULL", (int(time.time()), user_id))
         db().commit()
@@ -367,7 +367,9 @@ def resend_verification():
 @app.post('/api/auth/verify')
 def verify_email():
     data = request.get_json(silent=True) or {}
-    token = str(data.get('token', '')).strip()
+    token_raw = str(data.get('token', '')).strip()
+    token_match = re.match(r'^[A-Za-z0-9_-]+', token_raw)
+    token = token_match.group(0) if token_match else ''
     if not token:
         return fail('This verification link is invalid or has expired.', 400)
     digest = hashlib.sha256(token.encode()).hexdigest()
@@ -392,7 +394,7 @@ def forgot_password():
         link = f'{base}/?reset={token}'
         username = row['username']
         sent = send_account_email(row['email'], 'Reset your HandDuel password',
-            f'Hi {username},\\n\\nA password reset was requested for your HandDuel account. Use this link within 1 hour:\\n{link}\\n\\nIf you did not request this, ignore this email.')
+            f'Hi {username},\n\nA password reset was requested for your HandDuel account. Use this link within 1 hour:\n{link}\n\nIf you did not request this, ignore this email.')
         if not sent:
             db().execute("UPDATE email_tokens SET used_at=? WHERE user_id=? AND purpose='reset' AND used_at IS NULL", (int(time.time()), row['id']))
             db().commit()
