@@ -329,6 +329,43 @@ def dashboard():
                    history=history, stats={'wins': wins, 'losses': max(0, played-wins), 'played': played, 'win_rate': round(wins*100/played) if played else None}, daily_claimed=claimed)
 
 
+@app.get('/api/lobby')
+@login_required
+def lobby_page():
+    expire_open_challenges()
+    try:
+        offset = max(0, int(request.args.get('offset', 0)))
+        limit = min(30, max(1, int(request.args.get('limit', 15))))
+    except (TypeError, ValueError):
+        return fail('Invalid lobby page.')
+    c = db(); uid = g.user['id']; now = int(time.time())
+    total = c.execute("SELECT COUNT(*) n FROM challenges WHERE status='open' AND visibility='public' AND creator_id<>? AND expires_at>?", (uid, now)).fetchone()['n']
+    rows = c.execute("SELECT * FROM challenges WHERE status='open' AND visibility='public' AND creator_id<>? AND expires_at>? ORDER BY created_at DESC LIMIT ? OFFSET ?", (uid, now, limit, offset)).fetchall()
+    return jsonify(items=[challenge_view(r, uid) for r in rows], total=total, offset=offset, limit=limit, has_more=offset+len(rows)<total)
+
+
+@app.get('/api/history')
+@login_required
+def history_page():
+    try:
+        offset = max(0, int(request.args.get('offset', 0)))
+        limit = min(30, max(1, int(request.args.get('limit', 15))))
+    except (TypeError, ValueError):
+        return fail('Invalid history page.')
+    c = db(); uid = g.user['id']
+    total = c.execute("SELECT COUNT(*) n FROM challenges WHERE (creator_id=? OR opponent_id=?) AND status IN ('settled','cancelled','expired')", (uid, uid)).fetchone()['n']
+    rows = c.execute("SELECT * FROM challenges WHERE (creator_id=? OR opponent_id=?) AND status IN ('settled','cancelled','expired') ORDER BY COALESCE(settled_at,created_at) DESC LIMIT ? OFFSET ?", (uid, uid, limit, offset)).fetchall()
+    items = []
+    for r in rows:
+        item = challenge_view(r, uid, include_result=(r['status'] == 'settled'))
+        item['won'] = r['winner_id'] == uid if r['status'] == 'settled' else None
+        other_id = r['opponent_id'] if r['creator_id'] == uid else r['creator_id']
+        other_user = user_public(other_id) if other_id else None
+        item['opponent_name'] = other_user['username'] if other_user else 'Opponent'
+        items.append(item)
+    return jsonify(items=items, total=total, offset=offset, limit=limit, has_more=offset+len(items)<total)
+
+
 @app.post('/api/challenges')
 @login_required
 def create_challenge():
