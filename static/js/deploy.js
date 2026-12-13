@@ -216,6 +216,8 @@
       const dailyCard = document.querySelector('.daily-card');
       const rewardAlreadyClaimed = !!dashboard?.daily_claimed;
       if (dailyCard) dailyCard.hidden = rewardAlreadyClaimed;
+      const homeContent = document.querySelector('#screen-home .content');
+      if (homeContent) homeContent.classList.toggle('daily-reward-hidden', rewardAlreadyClaimed);
       $('daily-claim').disabled = rewardAlreadyClaimed;
       $('daily-claim').textContent = rewardAlreadyClaimed ? 'Claimed today' : 'Claim +250';
       $('sound-setting').textContent = this.state.soundEnabled ? 'ON' : 'OFF';
