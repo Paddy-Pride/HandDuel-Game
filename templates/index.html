@@ -1118,6 +1118,12 @@
   .settings-panel,.rules-panel { width:min(100%,430px); max-height:min(88vh,720px); overflow:auto; padding:22px; border:1px solid var(--border-2); border-radius:23px; background:linear-gradient(160deg,#171e29,#0c1017); box-shadow:0 25px 90px rgba(0,0,0,.55); }
   .settings-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:22px; }
   .settings-head h2 { margin-top:3px; font-size:25px; letter-spacing:-.8px; }
+  .settings-subtitle { margin-top:4px; color:var(--muted); font-size:11px; line-height:1.4; }
+  .settings-group-title { margin:20px 0 10px; color:var(--accent-2); font-size:9px; font-weight:900; letter-spacing:1.5px; }
+  .settings-email-label { margin-top:13px; }
+  .name-input[readonly] { color:var(--muted); opacity:.85; }
+  .settings-signout-row { border-bottom:0; }
+  html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; scroll-behavior:auto!important; }
   .field-label { display:block; margin-bottom:7px; color:var(--text-2); font-size:11px; font-weight:700; }
   .name-input { width:100%; padding:13px 14px; border:1px solid var(--border-2); border-radius:12px; outline:none; background:#0b1018; color:var(--text); font:inherit; font-size:14px; font-weight:500; }
   .name-input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(16,185,129,.12); }
@@ -1772,14 +1778,22 @@
 
 <div class="settings-backdrop" id="settings-backdrop" hidden>
   <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="settings-head"><div><span class="daily-kicker">YOUR ARENA</span><h2 id="settings-title">Settings</h2></div><button class="icon-btn" id="settings-close" type="button" aria-label="Close settings">×</button></div>
-    <label class="field-label" for="player-name-input">Account username</label>
+    <div class="settings-head"><div><span class="daily-kicker">YOUR ARENA</span><h2 id="settings-title">Settings</h2><p class="settings-subtitle">Manage your player profile and game experience.</p></div><button class="icon-btn" id="settings-close" type="button" aria-label="Close settings">×</button></div>
+    <div class="settings-group-title">PLAYER PROFILE</div>
+    <label class="field-label" for="player-name-input">Display username</label>
     <input id="player-name-input" class="name-input" maxlength="18" autocomplete="nickname" placeholder="Choose a name">
+    <label class="field-label settings-email-label" for="player-email-input">Account email</label>
+    <input id="player-email-input" class="name-input" type="email" readonly aria-readonly="true">
+    <div class="settings-group-title">GAME EXPERIENCE</div>
     <div class="setting-row"><div><strong>Game sounds</strong><small>Subtle sound effects during play</small></div><button class="switch-btn" id="sound-setting" type="button" aria-pressed="true">ON</button></div>
+    <div class="setting-row"><div><strong>Reduce animations</strong><small>Use fewer motion effects on this device</small></div><button class="switch-btn" id="motion-setting" type="button" aria-pressed="false">OFF</button></div>
+    <div class="setting-row"><div><strong>Refresh game data</strong><small>Sync your balance, challenges and match history</small></div><button class="text-action" id="settings-refresh" type="button">Refresh</button></div>
+    <div class="settings-group-title">HELP & ACCOUNT</div>
     <div class="setting-row"><div><strong>How to play</strong><small>Learn the rules before your next duel</small></div><button class="text-action" id="rules-open" type="button">View rules</button></div>
-    <div class="setting-row"><div><strong>Browser data</strong><small>Remove old demo-only data saved on this device. Your account is not affected.</small></div><a id="reset-link" class="text-action" href="#">Clear</a></div>
+    <div class="setting-row"><div><strong>Clear old browser data</strong><small>Only removes old demo data on this device. Your account and matches stay safe.</small></div><button id="reset-link" class="text-action" type="button">Clear</button></div>
+    <div class="setting-row settings-signout-row"><div><strong>Sign out</strong><small>End your HandDuel session on this device</small></div><button id="settings-signout" class="text-action" type="button">Sign out</button></div>
     <p class="settings-footnote">HandDuel uses account-based player challenges. Coins are virtual and have no cash value.</p>
-    <button class="btn btn-primary" id="settings-save" type="button">Save settings</button>
+    <button class="btn btn-primary" id="settings-save" type="button">Save profile</button>
   </section>
 </div>
 
@@ -2608,7 +2622,9 @@ function claimDailyReward() {
 
 function openSettings() {
   const backdrop = document.getElementById("settings-backdrop");
-  document.getElementById("player-name-input").value = Game.state.playerName || "Player One";
+  document.getElementById("player-name-input").value = window.HANDDUEL_USER?.username || Game.state.playerName || "Player";
+  const emailField = document.getElementById("player-email-input");
+  if (emailField) emailField.value = window.HANDDUEL_USER?.email || "";
   backdrop.hidden = false;
   document.getElementById("player-name-input").focus();
 }
@@ -2745,7 +2761,7 @@ function init() {
 
   // Demo reset is handled by the account-aware deployment layer.
 
-  document.getElementById("sound-toggle").addEventListener("click", toggleSound);
+  // Sound is controlled from Settings; the old top-bar control was removed.
   document.getElementById("settings-open").addEventListener("click", openSettings);
   document.getElementById("settings-close").addEventListener("click", closeSettings);
   document.getElementById("settings-backdrop").addEventListener("click", e => { if (e.target.id === "settings-backdrop") closeSettings(); });
