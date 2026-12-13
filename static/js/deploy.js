@@ -227,9 +227,9 @@
       });
 
       const openList = $('open-list'); openList.innerHTML = '';
-      const open = dashboard?.open_challenges || []; $('open-view-all').hidden = open.length < 1;
-      if (!open.length) openList.innerHTML = '<div class="empty-state"><div class="glyph"></div>No player challenges are waiting right now. Create one and invite a friend.</div>';
-      open.slice(0, 3).forEach(challenge => {
+      const open = dashboard?.open_challenges || []; $('open-count').textContent = open.length; $('open-view-all').hidden = open.length < 1;
+      if (!open.length) openList.innerHTML = '<div class="empty-state compact-empty">No open challenges yet.</div>';
+      open.slice(0, 1).forEach(challenge => {
         const name = challenge.creator?.username || 'Player';
         const card = document.createElement('div'); card.className = 'duel-card';
         const canAfford = user.balance >= challenge.stake && !activeItems.length;
@@ -248,8 +248,9 @@
 
       const historyList = $('history-list'); historyList.innerHTML = '';
       const history = (dashboard?.history || []).filter(x => x.status === 'settled');
+      $('history-count').textContent = history.length;
       $('history-section').classList.toggle('hidden', !history.length); $('history-view-all').hidden = !history.length;
-      history.slice(0, 3).forEach(item => {
+      history.slice(0, 1).forEach(item => {
         const won = item.won;
         const other = (item.is_creator ? item.opponent?.username : item.creator?.username) || item.opponent_name || 'Opponent';
         const card = document.createElement('div'); card.className = 'duel-card';
@@ -383,20 +384,20 @@
     if (mode === 'lobby') {
       const name = item.creator?.username || 'Player';
       const affordable = (window.HANDDUEL_USER?.balance || 0) >= item.stake && !(dashboard?.active_challenges || []).length;
-      card.innerHTML = `<div class="avatar">${escapeHtml(name.slice(0,1).toUpperCase())}</div><div class="duel-info"><div class="duel-name">${escapeHtml(name)}</div><div class="duel-meta">Open challenge · ${new Date(item.created_at*1000).toLocaleString()}</div></div><div class="duel-stake"><div class="coin-dot"></div>${Game.formatCoins(item.stake)}</div><button class="accept-chip" ${affordable ? '' : 'disabled'}>${affordable ? 'Solve' : 'Unavailable'}</button>`;
+      card.innerHTML = `<div class="avatar">${escapeHtml(name.slice(0,1).toUpperCase())}</div><div class="duel-info"><div class="duel-name">${escapeHtml(name)}</div><div class="duel-meta">Open challenge · ${new Date(item.created_at*1000).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}</div></div><div class="duel-stake"><div class="coin-dot"></div>${Game.formatCoins(item.stake)}</div><button class="accept-chip" ${affordable ? '' : 'disabled'}>${affordable ? 'Solve' : 'Unavailable'}</button>`;
       if (affordable) card.querySelector('button').addEventListener('click', () => { $('browse-backdrop').hidden = true; Game.startGuess(item); });
     } else {
       const won = item.status === 'settled' && item.won;
       const status = item.status === 'settled' ? (won ? 'Won' : 'Lost') : item.status.charAt(0).toUpperCase()+item.status.slice(1);
       const other = item.opponent_name || 'Opponent';
-      card.innerHTML = `<div class="avatar ${won ? 'result-won' : item.status === 'settled' ? 'result-lost' : ''}">${item.status === 'settled' ? (won ? 'W' : 'L') : '—'}</div><div class="duel-info"><div class="duel-name">${status} vs ${escapeHtml(other)}</div><div class="duel-meta">${new Date((item.settled_at || item.created_at)*1000).toLocaleString()} · ${item.status}</div></div><div class="duel-stake">${item.status === 'settled' ? (won ? '+' : '-') : ''}${Game.formatCoins(item.stake)}</div>`;
+      card.innerHTML = `<div class="avatar ${won ? 'result-won' : item.status === 'settled' ? 'result-lost' : ''}">${item.status === 'settled' ? (won ? 'W' : 'L') : '—'}</div><div class="duel-info"><div class="duel-name">${status} vs ${escapeHtml(other)}</div><div class="duel-meta">${new Date((item.settled_at || item.created_at)*1000).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})} · ${item.status}</div></div><div class="duel-stake">${item.status === 'settled' ? (won ? '+' : '-') : ''}${Game.formatCoins(item.stake)}</div>`;
     }
     return card;
   }
   async function loadBrowse(reset = false) {
     if (browseBusy) return;
     if (reset) { browseOffset = 0; browseTotal = 0; $('browse-list').innerHTML = ''; }
-    browseBusy = true; $('browse-more').disabled = true; $('browse-more').textContent = 'Loading…';
+    browseBusy = true; $('browse-more').disabled = true; $('browse-tab-lobby').disabled = true; $('browse-tab-history').disabled = true; $('browse-more').textContent = 'Loading…'; $('browse-list').setAttribute('aria-busy','true'); if (reset) $('browse-list').innerHTML = '<div class="empty-state">Loading matches…</div>';
     try {
       const data = await api(`/${browseMode === 'lobby' ? 'lobby' : 'history'}?offset=${browseOffset}&limit=15`);
       browseTotal = data.total;
@@ -407,7 +408,7 @@
       $('browse-more').hidden = !data.has_more;
       if (!browseOffset) $('browse-list').innerHTML = '<div class="empty-state">Nothing to show here yet.</div>';
     } catch (error) { $('browse-list').innerHTML = ''; $('browse-list').textContent = error.message; }
-    finally { browseBusy = false; $('browse-more').disabled = false; $('browse-more').textContent = 'Load more'; }
+    finally { browseBusy = false; $('browse-tab-lobby').disabled = false; $('browse-tab-history').disabled = false; $('browse-list').removeAttribute('aria-busy'); $('browse-more').disabled = false; $('browse-more').textContent = 'Load more'; }
   }
   function openBrowse(mode) {
     browseMode = mode; $('browse-backdrop').hidden = false;
