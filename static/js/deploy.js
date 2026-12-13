@@ -384,10 +384,27 @@
     try { const result = await api('/daily-claim', {}, 'POST'); await refreshDashboard(true); toast(`+${result.amount} virtual coins added to your account.`); }
     catch (error) { toast(error.message); }
   });
-  $('reset-link').addEventListener('click', event => {
-    event.preventDefault();
+  $('reset-link').addEventListener('click', () => {
     if (confirm('Remove old demo-only data stored in this browser? Your HandDuel account, balance and real match history will not be deleted.')) Game.reset();
   });
+  const MOTION_KEY = 'handduel_reduce_motion';
+  function applyMotionPreference(enabled) {
+    document.documentElement.classList.toggle('reduce-motion', enabled);
+    const control = $('motion-setting');
+    if (control) { control.setAttribute('aria-pressed', String(enabled)); control.textContent = enabled ? 'ON' : 'OFF'; }
+  }
+  applyMotionPreference(localStorage.getItem(MOTION_KEY) === 'true');
+  $('motion-setting').addEventListener('click', () => {
+    const enabled = !document.documentElement.classList.contains('reduce-motion');
+    localStorage.setItem(MOTION_KEY, String(enabled));
+    applyMotionPreference(enabled);
+  });
+  $('settings-refresh').addEventListener('click', async () => {
+    const button = $('settings-refresh'); button.disabled = true; button.textContent = 'Refreshing…';
+    try { await refreshDashboard(true); toast('Game data refreshed.'); }
+    finally { button.disabled = false; button.textContent = 'Refresh'; }
+  });
+  $('settings-signout').addEventListener('click', signOut);
 
   let browseMode = 'lobby';
   let browseOffset = 0;
