@@ -1519,93 +1519,47 @@
   }
 
 
-  /* Final viewport-fit pass: keep the home dashboard inside the visible screen. */
+
+  /* Preserve the original responsive dashboard; only short screens may scroll internally. */
   @media (max-width: 700px) {
-    html, body { height: 100%; min-height: 0; overflow: hidden; }
-    .app { height: 100dvh; min-height: 0; overflow: hidden; }
-    #screen-home.screen.active {
-      height: 100dvh;
-      min-height: 0;
-      overflow: hidden;
-    }
-    #screen-home > .topbar {
-      flex: 0 0 54px;
-      min-height: 54px;
-      padding-top: 7px;
-      padding-bottom: 7px;
-    }
-    #screen-home > .content {
-      flex: 1 1 auto;
-      height: auto;
-      min-height: 0;
-      overflow: hidden;
-      padding: 7px 12px 8px;
-      gap: clamp(3px, .65dvh, 6px);
-      grid-auto-rows: max-content;
-      align-content: space-between;
-    }
     #screen-home .welcome-hero {
-      height: clamp(116px, 18dvh, 146px);
-      min-height: 0;
-      padding: 11px 14px;
+      height: auto;
+      min-height: 166px;
+      padding: 14px 16px 13px;
+      justify-content: flex-start;
       gap: 0;
     }
-    #screen-home .welcome-hero h1 {
-      margin-top: 5px;
-      font-size: clamp(23px, 6vw, 29px);
-      line-height: .96;
+    #screen-home .welcome-hero h1 { margin-top: 7px; }
+    #screen-home .hero-bottom {
+      display: flex !important;
+      visibility: visible !important;
+      min-height: 30px;
+      margin-top: auto;
+      padding-top: 8px;
+      flex-shrink: 0;
     }
-    #screen-home .welcome-hero p { margin-top: 3px; font-size: 9px; }
-    #screen-home .hero-bottom { margin-top: auto; padding-top: 5px; min-height: 25px; }
-    #screen-home .stats-grid { gap: 6px; }
-    #screen-home .stat-card { padding: 6px 8px; }
-    #screen-home .stat-card strong { font-size: 16px; }
-    #screen-home .daily-card { min-height: 44px; padding: 7px 10px; }
-    #screen-home .daily-copy small { display: none; }
-    #screen-home .daily-copy strong { font-size: 11px; }
-    #screen-home .daily-claim { padding: 7px 9px; font-size: 9px; }
-    #screen-home .btn-create { min-height: 40px; padding: 9px 12px; font-size: 13px; }
-    #screen-home .section-title { margin: 3px 0 2px; font-size: 9px; }
-    #screen-home .duel-card { min-height: 46px; padding: 6px 8px; gap: 7px; }
-    #screen-home .duel-card .avatar { width: 27px; height: 27px; }
-    #screen-home .duel-name { font-size: 11px; }
-    #screen-home .duel-meta { font-size: 8px; }
-    #screen-home .duel-stake { font-size: 10px; }
-    #screen-home .accept-chip { padding: 6px 8px; font-size: 9px; }
-    #screen-home .compact-empty { padding: 7px 9px; font-size: 10px; }
-    #screen-home .footer-note { display: none; }
-  }
-
-  /* Very short phones: preserve navigation and list entry points without scrolling. */
-  @media (max-width: 700px) and (max-height: 640px) {
-    #screen-home > .topbar { flex-basis: 48px; min-height: 48px; }
-    #screen-home > .content { padding: 5px 10px 6px; gap: 3px; }
-    #screen-home .welcome-hero { height: 108px; padding: 8px 11px; }
-    #screen-home .welcome-hero h1 { font-size: 22px; margin-top: 3px; }
-    #screen-home .welcome-hero p { display: none; }
-    #screen-home .hero-bottom { margin-top: auto; padding-top: 3px; }
-    #screen-home .stat-card { padding: 4px 6px; }
-    #screen-home .stat-card strong { font-size: 14px; }
-    #screen-home .daily-card { min-height: 38px; padding: 5px 8px; }
-    #screen-home .btn-create { min-height: 36px; padding: 7px 10px; }
-    #screen-home #history-list { display: none; }
-    #screen-home .duel-card { min-height: 40px; padding: 5px 7px; }
-  }
-
-  /* Desktop: use the available viewport height; no clipped dashboard rows. */
-  @media (min-width: 701px) {
-    html, body { height: 100%; min-height: 0; overflow: hidden; }
-    .app { height: 100dvh; min-height: 0; overflow: hidden; }
-    #screen-home.screen.active { height: 100dvh; min-height: 0; overflow: hidden; }
-    #screen-home > .topbar { flex: 0 0 66px; }
-    #screen-home > .content {
-      flex: 1 1 auto;
-      height: auto;
-      min-height: 0;
+    #screen-home .hero-bottom div:first-child,
+    #screen-home #player-name-display {
+      display: block !important;
+      visibility: visible !important;
+    }
+    #screen-home #player-name-display {
+      max-width: 65vw;
       overflow: hidden;
-      align-content: stretch;
+      text-overflow: ellipsis;
+    }
+    #screen-home > .content {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
   }
+  @media (max-width: 700px) and (max-height: 640px) {
+    #screen-home .welcome-hero { min-height: 158px; }
+    #screen-home .welcome-hero p { display: block; }
+    #screen-home .hero-bottom { margin-top: 7px; }
+  }
+  .daily-card[hidden] { display: none !important; }
 
 </style>
 </head>
