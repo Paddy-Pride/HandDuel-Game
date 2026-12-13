@@ -1394,6 +1394,28 @@
     #screen-home #history-list{display:flex;flex-direction:column}
     #screen-home #open-list .duel-card,#screen-home #history-list .duel-card{min-height:72px}
     #screen-home #open-list .duel-card .duel-name,#screen-home #history-list .duel-card .duel-name{font-size:13px}
+    /* Rebalance the top row once the daily reward is hidden after claiming. */
+    #screen-home .content.daily-reward-hidden{
+      grid-template-areas:
+        "hero stats"
+        "hero stats"
+        "create create"
+        "active active"
+        "open-title history"
+        "open-list history";
+    }
+    #screen-home .content.daily-reward-hidden .welcome-hero{height:100%;min-height:250px}
+    #screen-home .content.daily-reward-hidden .stats-grid{
+      align-self:stretch;align-content:center;margin:0;gap:12px
+    }
+    #screen-home .content.daily-reward-hidden .stat-card{
+      min-height:104px;display:flex;flex-direction:column;justify-content:center;
+      padding:16px 14px;background:linear-gradient(155deg,rgba(27,39,48,.98),rgba(15,20,29,.98));
+      border-color:rgba(110,231,183,.14)
+    }
+    #screen-home .content.daily-reward-hidden .stat-card strong{
+      font-size:clamp(23px,2.2vw,30px);margin-top:7px
+    }
     .topbar{padding:13px 32px;min-height:66px}
   }
   @media(max-width:700px){
