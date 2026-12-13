@@ -69,9 +69,37 @@
     $('auth-switch-label').textContent = mode === 'register' ? 'Already registered?' : 'New to HandDuel?';
     $('auth-switch').textContent = mode === 'register' ? 'Sign in' : 'Create account';
     setMessage('auth-message', '');
+    $('auth-form').hidden = false;
+    $('reset-form').hidden = true;
+    $('auth-extra-actions').hidden = mode !== 'login';
   }
 
   $('auth-switch').addEventListener('click', () => setAuthMode(authMode === 'register' ? 'login' : 'register'));
+  $('forgot-password-link').addEventListener('click', async () => {
+    const email = $('auth-email').value.trim();
+    if (!email) { $('auth-email').focus(); setMessage('auth-message', 'Enter your account email first.', true); return; }
+    const button = $('forgot-password-link'); button.disabled = true;
+    try {
+      const result = await api('/auth/forgot-password', { email }, 'POST');
+      setMessage('auth-message', result.message);
+    } catch (error) { setMessage('auth-message', error.message, true); }
+    finally { button.disabled = false; }
+  });
+  $('reset-cancel').addEventListener('click', () => { $('reset-form').hidden = true; $('auth-form').hidden = false; setAuthMode('login'); });
+  $('reset-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const tokenFromLink = new URLSearchParams(location.search).get('reset');
+    const password = $('reset-password').value;
+    $('reset-submit').disabled = true;
+    try {
+      const result = await api('/auth/reset-password', { token: tokenFromLink, password }, 'POST');
+      history.replaceState({}, '', location.pathname);
+      $('reset-form').reset();
+      $('reset-form').hidden = true; $('auth-form').hidden = false; setAuthMode('login');
+      setMessage('auth-message', result.message);
+    } catch (error) { setMessage('auth-message', error.message, true); }
+    finally { $('reset-submit').disabled = false; }
+  });
   $('auth-form').addEventListener('submit', async event => {
     event.preventDefault();
     const payload = { email: $('auth-email').value.trim(), password: $('auth-password').value };
@@ -83,6 +111,7 @@
       localStorage.setItem(TOKEN_KEY, token);
       window.HANDDUEL_USER = result.user;
       $('auth-form').reset();
+      if (authMode === 'register') toast(result.email_sent ? 'Account created. Check your inbox to verify your email.' : 'Account created, but verification email could not be sent yet. You can resend it from Settings.');
       setMessage('auth-message', '');
       showGame();
       await refreshDashboard(true);
@@ -209,6 +238,10 @@
       this.state.playerName = user.username;
       $('player-name-display').textContent = user.username;
       $('signed-in-name').textContent = user.username;
+      if ($('player-email-input')) $('player-email-input').value = user.email || '';
+      if ($('email-verification-status')) $('email-verification-status').textContent = user.email_verified ? 'Verified' : 'Not verified yet';
+      if ($('resend-verification')) $('resend-verification').textContent = user.email_verified ? 'Verified' : 'Resend link';
+      if ($('resend-verification')) $('resend-verification').disabled = !!user.email_verified;
       const stats = dashboard?.stats || { wins: 0, losses: 0, win_rate: null };
       $('stat-wins').textContent = stats.wins;
       $('stat-losses').textContent = stats.losses;
@@ -410,6 +443,14 @@
     finally { button.disabled = false; button.textContent = 'Refresh'; }
   });
   $('settings-signout').addEventListener('click', signOut);
+  $('resend-verification').addEventListener('click', async () => {
+    const button = $('resend-verification'); button.disabled = true; button.textContent = 'Sending…';
+    try {
+      const result = await api('/auth/resend-verification', { email: window.HANDDUEL_USER?.email || '' }, 'POST');
+      toast(result.message);
+    } catch (error) { toast(error.message); }
+    finally { button.disabled = !!window.HANDDUEL_USER?.email_verified; if (!button.disabled) button.textContent = 'Resend link'; }
+  });
 
   let browseMode = 'lobby';
   let browseOffset = 0;
@@ -461,6 +502,33 @@
   $('browse-close').addEventListener('click', () => { $('browse-backdrop').hidden = true; });
   $('browse-backdrop').addEventListener('click', e => { if (e.target.id === 'browse-backdrop') $('browse-backdrop').hidden = true; });
 
+  async function handleAccountLink() {
+    const params = new URLSearchParams(location.search);
+    const verifyToken = params.get('verify');
+    const resetToken = params.get('reset');
+    if (verifyToken) {
+      try {
+        const result = await api('/auth/verify', { token: verifyToken }, 'POST');
+        history.replaceState({}, '', location.pathname);
+        if (token) { await refreshDashboard(true); toast(result.message); }
+        else { showGate(); setAuthMode('login'); setMessage('auth-message', result.message); }
+      } catch (error) {
+        history.replaceState({}, '', location.pathname);
+        showGate(); setAuthMode('login'); setMessage('auth-message', error.message, true);
+      }
+      return true;
+    }
+    if (resetToken) {
+      showGate(); setAuthMode('login');
+      $('auth-form').hidden = true; $('auth-extra-actions').hidden = true;
+      $('reset-form').hidden = false;
+      $('auth-heading').textContent = 'Choose a new password';
+      setMessage('auth-message', 'Enter a new password for your HandDuel account.');
+      return true;
+    }
+    return false;
+  }
+
   async function boot() {
     if (!token) { showGate(); setAuthMode('register'); return; }
     try {
@@ -471,5 +539,5 @@
       startPolling();
     } catch (_) { token = null; localStorage.removeItem(TOKEN_KEY); showGate(); setAuthMode('login'); }
   }
-  boot();
+  handleAccountLink().then(handled => { if (!handled) boot(); });
 })();
