@@ -1,4 +1,5 @@
-import os, re, secrets, sqlite3, hashlib, hmac, time
+import os, re, secrets, sqlite3, hashlib, hmac, time, smtplib
+from email.message import EmailMessage
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 from functools import wraps
@@ -73,7 +74,13 @@ def init_db():
             c.execute('''CREATE TABLE IF NOT EXISTS users(
               id BIGSERIAL PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL,
               password_hash TEXT NOT NULL, balance INTEGER NOT NULL DEFAULT 10000,
-              created_at BIGINT NOT NULL)''')
+              email_verified BOOLEAN NOT NULL DEFAULT FALSE, created_at BIGINT NOT NULL)''')
+            c.execute('ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE')
+            c.execute('''CREATE TABLE IF NOT EXISTS email_tokens(
+              id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+              token_hash TEXT NOT NULL UNIQUE, purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset')),
+              expires_at BIGINT NOT NULL, used_at BIGINT, created_at BIGINT NOT NULL)''')
+            c.execute('CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose,expires_at)')
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_uq ON users (LOWER(username))')
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_uq ON users (LOWER(email))')
             c.execute('''CREATE TABLE IF NOT EXISTS sessions(
@@ -105,8 +112,14 @@ def init_db():
         CREATE TABLE IF NOT EXISTS users(
           id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
           email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
-          balance INTEGER NOT NULL DEFAULT 10000, created_at INTEGER NOT NULL
+          balance INTEGER NOT NULL DEFAULT 10000, email_verified INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS email_tokens(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL UNIQUE, purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset')),
+          expires_at INTEGER NOT NULL, used_at INTEGER, created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id,purpose,expires_at);
         CREATE TABLE IF NOT EXISTS sessions(
           token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           expires_at INTEGER NOT NULL
@@ -133,6 +146,8 @@ def init_db():
         cols = {r[1] for r in c.execute('PRAGMA table_info(users)').fetchall()}
         if 'balance' not in cols:
             c.execute('ALTER TABLE users ADD COLUMN balance INTEGER NOT NULL DEFAULT 10000')
+        if 'email_verified' not in cols:
+            c.execute('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0')
         challenge_cols = {r[1] for r in c.execute('PRAGMA table_info(challenges)').fetchall()}
         if 'invite_code' not in challenge_cols:
             c.execute('ALTER TABLE challenges ADD COLUMN invite_code TEXT')
@@ -147,6 +162,49 @@ def pw_hash(password, salt=None):
     salt = salt or secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 310000)
     return salt.hex() + ':' + digest.hex()
+
+
+def send_account_email(recipient, subject, body):
+    username = os.environ.get('MAIL_USERNAME', '').strip()
+    password = os.environ.get('MAIL_PASSWORD', '').replace(' ', '').strip()
+    if not username or not password:
+        app.logger.warning('Account email not sent: mail configuration is incomplete.')
+        return False
+    message = EmailMessage()
+    message['Subject'] = subject
+    message['From'] = os.environ.get('MAIL_FROM', username)
+    message['To'] = recipient
+    message.set_content(body)
+    try:
+        with smtplib.SMTP('smtp.gmail.com', 587, timeout=15) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            smtp.login(username, password)
+            smtp.send_message(message)
+        return True
+    except Exception:
+        app.logger.exception('Account email delivery failed.')
+        return False
+
+
+def create_email_token(user_id, purpose, lifetime):
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    c = db()
+    c.execute('DELETE FROM email_tokens WHERE user_id=? AND purpose=? AND used_at IS NULL', (user_id, purpose))
+    c.execute('INSERT INTO email_tokens(user_id,token_hash,purpose,expires_at,created_at) VALUES(?,?,?,?,?)',
+              (user_id, hashlib.sha256(token.encode()).hexdigest(), purpose, now + lifetime, now))
+    c.commit()
+    return token
+
+
+def send_verification_email(user_id, email, username):
+    token = create_email_token(user_id, 'verify', 24 * 60 * 60)
+    base = os.environ.get('APP_BASE_URL', 'https://handduel-ybu3.onrender.com').rstrip('/')
+    link = f'{base}/?verify={token}'
+    return send_account_email(email, 'Verify your HandDuel email',
+        f'Hi {username},\\n\\nPlease verify your HandDuel email address using this link (valid for 24 hours):\\n{link}\\n\\nIf you did not create this account, you can ignore this email.')
 
 
 def pw_verify(password, stored):
@@ -170,7 +228,7 @@ def current_user():
     if not auth.startswith('Bearer '):
         return None
     token = auth[7:]
-    row = db().execute('''SELECT u.id,u.username,u.email,u.balance FROM sessions s JOIN users u ON u.id=s.user_id
+    row = db().execute('''SELECT u.id,u.username,u.email,u.balance,u.email_verified FROM sessions s JOIN users u ON u.id=s.user_id
       WHERE s.token_hash=? AND s.expires_at>?''', (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))).fetchone()
     return dict(row) if row else None
 
@@ -264,7 +322,8 @@ def register():
         db().commit()
     except DB_INTEGRITY_ERROR:
         return fail('That username or email is already registered.', 409)
-    return jsonify(token=issue_token(new_user_id), user={'id': new_user_id, 'username': username, 'email': email, 'balance': 10000}), 201
+    email_sent = send_verification_email(new_user_id, email, username)
+    return jsonify(token=issue_token(new_user_id), user={'id': new_user_id, 'username': username, 'email': email, 'balance': 10000, 'email_verified': False}, email_sent=email_sent), 201
 
 
 @app.post('/api/auth/login')
@@ -275,7 +334,69 @@ def login():
     row = db().execute('SELECT * FROM users WHERE email=? OR username=?', (identity, identity)).fetchone()
     if not row or not pw_verify(password, row['password_hash']):
         return fail('Invalid username/email or password.', 401)
-    return jsonify(token=issue_token(row['id']), user={'id': row['id'], 'username': row['username'], 'email': row['email'], 'balance': row['balance']})
+    return jsonify(token=issue_token(row['id']), user={'id': row['id'], 'username': row['username'], 'email': row['email'], 'balance': row['balance'], 'email_verified': bool(row['email_verified'])})
+
+
+@app.post('/api/auth/resend-verification')
+def resend_verification():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()
+    row = db().execute('SELECT id,username,email,email_verified FROM users WHERE email=?', (email,)).fetchone()
+    if row and not row['email_verified']:
+        send_verification_email(row['id'], row['email'], row['username'])
+    return jsonify(message='If the account exists and still needs verification, a new verification email has been sent.')
+
+
+@app.post('/api/auth/verify')
+def verify_email():
+    data = request.get_json(silent=True) or {}
+    token = str(data.get('token', '')).strip()
+    if not token:
+        return fail('This verification link is invalid or has expired.', 400)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    c = db(); now = int(time.time())
+    row = c.execute("SELECT id,user_id FROM email_tokens WHERE token_hash=? AND purpose='verify' AND used_at IS NULL AND expires_at>?", (digest, now)).fetchone()
+    if not row:
+        return fail('This verification link is invalid or has expired.', 400)
+    c.execute('UPDATE users SET email_verified=? WHERE id=?', (True, row['user_id']))
+    c.execute('UPDATE email_tokens SET used_at=? WHERE id=? AND used_at IS NULL', (now, row['id']))
+    c.commit()
+    return jsonify(message='Your email address has been verified.')
+
+
+@app.post('/api/auth/forgot-password')
+def forgot_password():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()
+    row = db().execute('SELECT id,username,email FROM users WHERE email=?', (email,)).fetchone()
+    if row:
+        token = create_email_token(row['id'], 'reset', 60 * 60)
+        base = os.environ.get('APP_BASE_URL', 'https://handduel-ybu3.onrender.com').rstrip('/')
+        link = f'{base}/?reset={token}'
+        send_account_email(row['email'], 'Reset your HandDuel password',
+            f'Hi {row[\'username\']},\\n\\nA password reset was requested for your HandDuel account. Use this link within 1 hour:\\n{link}\\n\\nIf you did not request this, ignore this email. Your password will not change.')
+    return jsonify(message='If an account matches that email, password reset instructions have been sent.')
+
+
+@app.post('/api/auth/reset-password')
+def reset_password():
+    data = request.get_json(silent=True) or {}
+    token = str(data.get('token', '')).strip()
+    password = str(data.get('password', ''))
+    if len(password) < 8:
+        return fail('Your new password must contain at least 8 characters.')
+    if not token:
+        return fail('This reset link is invalid or has expired.')
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    c = db(); now = int(time.time())
+    row = c.execute("SELECT id,user_id FROM email_tokens WHERE token_hash=? AND purpose='reset' AND used_at IS NULL AND expires_at>?", (digest, now)).fetchone()
+    if not row:
+        return fail('This reset link is invalid or has expired.')
+    c.execute('UPDATE users SET password_hash=? WHERE id=?', (pw_hash(password), row['user_id']))
+    c.execute('UPDATE email_tokens SET used_at=? WHERE id=? AND used_at IS NULL', (now, row['id']))
+    c.execute('DELETE FROM sessions WHERE user_id=?', (row['user_id'],))
+    c.commit()
+    return jsonify(message='Your password has been reset. Please sign in with your new password.')
 
 
 @app.get('/api/me')
@@ -327,7 +448,7 @@ def daily_claim():
 def dashboard():
     expire_open_challenges()
     c = db(); uid = g.user['id']
-    user = c.execute('SELECT id,username,email,balance FROM users WHERE id=?', (uid,)).fetchone()
+    user = c.execute('SELECT id,username,email,balance,email_verified FROM users WHERE id=?', (uid,)).fetchone()
     open_rows = c.execute("SELECT * FROM challenges WHERE status='open' AND visibility='public' AND creator_id<>? AND expires_at>? ORDER BY created_at DESC LIMIT 30", (uid, int(time.time()))).fetchall()
     own_open = c.execute("SELECT * FROM challenges WHERE creator_id=? AND status='open' ORDER BY created_at DESC LIMIT 5", (uid,)).fetchall()
     active_joined = c.execute("SELECT * FROM challenges WHERE opponent_id=? AND status='open' ORDER BY created_at DESC LIMIT 1", (uid,)).fetchone()
