@@ -1600,6 +1600,12 @@
       <button class="btn btn-primary" id="auth-submit" type="submit">Create account</button>
     </form>
     <p class="deploy-switch"><span id="auth-switch-label">Already registered?</span> <button id="auth-switch" type="button">Sign in</button></p>
+    <p class="deploy-switch" id="auth-extra-actions"><button id="forgot-password-link" type="button">Forgot password?</button></p>
+    <form id="reset-form" hidden>
+      <label>New password</label><input id="reset-password" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required>
+      <button class="btn btn-primary" id="reset-submit" type="submit">Reset password</button>
+      <p class="deploy-switch"><button id="reset-cancel" type="button">Back to sign in</button></p>
+    </form>
     <p id="auth-message" class="deploy-message" role="status"></p>
   </div>
 </div>
@@ -1849,6 +1855,7 @@
     <input id="player-name-input" class="name-input" maxlength="18" autocomplete="nickname" placeholder="Choose a name">
     <label class="field-label settings-email-label" for="player-email-input">Account email</label>
     <input id="player-email-input" class="name-input" type="email" readonly aria-readonly="true">
+    <div class="setting-row"><div><strong>Email verification</strong><small id="email-verification-status">Checking status…</small></div><button class="text-action" id="resend-verification" type="button">Resend link</button></div>
     <div class="settings-group-title">GAME EXPERIENCE</div>
     <div class="setting-row"><div><strong>Game sounds</strong><small>Subtle sound effects during play</small></div><button class="switch-btn" id="sound-setting" type="button" aria-pressed="true">ON</button></div>
     <div class="setting-row"><div><strong>Reduce animations</strong><small>Use fewer motion effects on this device</small></div><button class="switch-btn" id="motion-setting" type="button" aria-pressed="false">OFF</button></div>
