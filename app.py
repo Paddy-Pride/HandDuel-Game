@@ -214,8 +214,6 @@ def expire_open_challenges():
             changed = True
     if changed:
         c.commit()
-    else:
-        c.rollback()
 
 
 def challenge_view(row, viewer_id, include_result=False, reveal_code=False):
