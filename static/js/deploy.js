@@ -200,7 +200,6 @@
       $('stat-rate').textContent = stats.win_rate == null ? '—' : `${stats.win_rate}%`;
       $('daily-claim').disabled = !!dashboard?.daily_claimed;
       $('daily-claim').textContent = dashboard?.daily_claimed ? 'Claimed today' : 'Claim +250';
-      $('sound-toggle').textContent = this.state.soundEnabled ? '♫' : '♪̸';
       $('sound-setting').textContent = this.state.soundEnabled ? 'ON' : 'OFF';
       $('sound-setting').setAttribute('aria-pressed', String(this.state.soundEnabled));
 
