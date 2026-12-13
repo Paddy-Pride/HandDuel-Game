@@ -128,23 +128,28 @@
   });
   $('join-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
 
-  async function refreshDashboard(quiet = false) {
-    if (!token) return;
-    try {
-      const data = await api('/dashboard', null, 'GET');
-      dashboard = data;
-      window.HANDDUEL_USER = data.user;
-      if (typeof Game !== 'undefined') {
-        Game.state.coins = data.user.balance;
-        Game.state.playerName = data.user.username;
-        Game.state.wins = data.stats.wins;
-        Game.state.losses = data.stats.losses;
-        Game.state.dailyClaimDate = data.daily_claimed ? 'claimed' : null;
-        Game.renderHome();
-      }
-      handleNewResults(data.history || []);
-      if (!quiet) setMessage('room-status', '');
-    } catch (error) { if (!quiet) console.warn(error); }
+  let dashboardRefreshPromise = null;
+  function refreshDashboard(quiet = false) {
+    if (!token) return Promise.resolve();
+    if (dashboardRefreshPromise) return dashboardRefreshPromise;
+    dashboardRefreshPromise = (async () => {
+      try {
+        const data = await api('/dashboard', null, 'GET');
+        dashboard = data;
+        window.HANDDUEL_USER = data.user;
+        if (typeof Game !== 'undefined') {
+          Game.state.coins = data.user.balance;
+          Game.state.playerName = data.user.username;
+          Game.state.wins = data.stats.wins;
+          Game.state.losses = data.stats.losses;
+          Game.state.dailyClaimDate = data.daily_claimed ? 'claimed' : null;
+          Game.renderHome();
+        }
+        handleNewResults(data.history || []);
+        if (!quiet) setMessage('room-status', '');
+      } catch (error) { if (!quiet) console.warn(error); }
+    })().finally(() => { dashboardRefreshPromise = null; });
+    return dashboardRefreshPromise;
   }
   function handleNewResults(history) {
     const latest = history.find(item => item.status === 'settled' && item.result && item.is_creator);
@@ -164,8 +169,18 @@
   }
   function startPolling() {
     if (polling) clearInterval(polling);
-    polling = setInterval(() => refreshDashboard(true), 3000);
+    // Keep the lobby and both players' balances close to real time without
+    // stacking requests when a mobile connection is slow or the tab is hidden.
+    polling = setInterval(() => {
+      if (!document.hidden) refreshDashboard(true);
+    }, 1500);
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && token) refreshDashboard(true);
+  });
+  window.addEventListener('online', () => {
+    if (token) refreshDashboard(true);
+  });
 
   // The original prototype's browser-only balances, bot opponents and simulated Server
   // are deliberately bypassed. The authenticated API is the source of truth.
