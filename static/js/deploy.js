@@ -227,9 +227,9 @@
       });
 
       const openList = $('open-list'); openList.innerHTML = '';
-      const open = dashboard?.open_challenges || [];
+      const open = dashboard?.open_challenges || []; $('open-view-all').hidden = open.length < 1;
       if (!open.length) openList.innerHTML = '<div class="empty-state"><div class="glyph"></div>No player challenges are waiting right now. Create one and invite a friend.</div>';
-      open.slice(0, 12).forEach(challenge => {
+      open.slice(0, 3).forEach(challenge => {
         const name = challenge.creator?.username || 'Player';
         const card = document.createElement('div'); card.className = 'duel-card';
         const canAfford = user.balance >= challenge.stake && !activeItems.length;
@@ -248,8 +248,8 @@
 
       const historyList = $('history-list'); historyList.innerHTML = '';
       const history = (dashboard?.history || []).filter(x => x.status === 'settled');
-      $('history-section').classList.toggle('hidden', !history.length);
-      history.slice(0, 5).forEach(item => {
+      $('history-section').classList.toggle('hidden', !history.length); $('history-view-all').hidden = !history.length;
+      history.slice(0, 3).forEach(item => {
         const won = item.won;
         const other = (item.is_creator ? item.opponent?.username : item.creator?.username) || item.opponent_name || 'Opponent';
         const card = document.createElement('div'); card.className = 'duel-card';
@@ -326,12 +326,7 @@
       const hands = stage.querySelectorAll('.hand');
       hands.forEach(hand => { hand.classList.remove('revealed','has-paper','selected','faded','locked','picking'); hand.style.opacity=''; hand.classList.add('revealed'); if (hand.dataset.side === duel.hand) hand.classList.add('has-paper'); });
       $('result-banner').classList.remove('show'); $('reveal-actions').style.opacity='0'; $('reveal-actions').style.pointerEvents='none';
-      $('commitment-val').textContent = (duel.commitment || '—').slice(0,20) + '…';
-      $('revealed-val').textContent = duel.hand.toUpperCase();
-      const computed = sha256Sync(`${duel.hand}:${duel.salt}`);
-      $('computed-val').textContent = computed.slice(0,20) + (duel.verified ? ' · VERIFIED' : ' · CHECK FAILED');
-      $('computed-val').classList.toggle('match', !!duel.verified); $('computed-val').classList.toggle('fail', !duel.verified);
-      $('verification-box').classList.add('show'); $('reveal-instruction').textContent = 'Challenge settled';
+      $('verification-box').classList.remove('show'); $('reveal-instruction').textContent = duel.verified ? 'Challenge settled · Fair-play check passed' : 'Challenge settled · Verification needs review';
       $('verdict-text').textContent = won ? 'YOU WIN' : 'YOU LOST';
       $('verdict-text').className = `verdict ${won ? 'win' : 'lose'}`;
       $('verdict-sub').textContent = role === 'challenger'
@@ -378,6 +373,56 @@
     event.preventDefault();
     if (confirm('Remove old demo-only data stored in this browser? Your HandDuel account, balance and real match history will not be deleted.')) Game.reset();
   });
+
+  let browseMode = 'lobby';
+  let browseOffset = 0;
+  let browseTotal = 0;
+  let browseBusy = false;
+  function browseCard(item, mode) {
+    const card = document.createElement('article'); card.className = 'duel-card browse-card';
+    if (mode === 'lobby') {
+      const name = item.creator?.username || 'Player';
+      const affordable = (window.HANDDUEL_USER?.balance || 0) >= item.stake && !(dashboard?.active_challenges || []).length;
+      card.innerHTML = `<div class="avatar">${escapeHtml(name.slice(0,1).toUpperCase())}</div><div class="duel-info"><div class="duel-name">${escapeHtml(name)}</div><div class="duel-meta">Open challenge · ${new Date(item.created_at*1000).toLocaleString()}</div></div><div class="duel-stake"><div class="coin-dot"></div>${Game.formatCoins(item.stake)}</div><button class="accept-chip" ${affordable ? '' : 'disabled'}>${affordable ? 'Solve' : 'Unavailable'}</button>`;
+      if (affordable) card.querySelector('button').addEventListener('click', () => { $('browse-backdrop').hidden = true; Game.startGuess(item); });
+    } else {
+      const won = item.status === 'settled' && item.won;
+      const status = item.status === 'settled' ? (won ? 'Won' : 'Lost') : item.status.charAt(0).toUpperCase()+item.status.slice(1);
+      const other = item.opponent_name || 'Opponent';
+      card.innerHTML = `<div class="avatar ${won ? 'result-won' : item.status === 'settled' ? 'result-lost' : ''}">${item.status === 'settled' ? (won ? 'W' : 'L') : '—'}</div><div class="duel-info"><div class="duel-name">${status} vs ${escapeHtml(other)}</div><div class="duel-meta">${new Date((item.settled_at || item.created_at)*1000).toLocaleString()} · ${item.status}</div></div><div class="duel-stake">${item.status === 'settled' ? (won ? '+' : '-') : ''}${Game.formatCoins(item.stake)}</div>`;
+    }
+    return card;
+  }
+  async function loadBrowse(reset = false) {
+    if (browseBusy) return;
+    if (reset) { browseOffset = 0; browseTotal = 0; $('browse-list').innerHTML = ''; }
+    browseBusy = true; $('browse-more').disabled = true; $('browse-more').textContent = 'Loading…';
+    try {
+      const data = await api(`/${browseMode === 'lobby' ? 'lobby' : 'history'}?offset=${browseOffset}&limit=15`);
+      browseTotal = data.total;
+      data.items.forEach(item => $('browse-list').appendChild(browseCard(item, browseMode)));
+      browseOffset += data.items.length;
+      $('browse-summary').textContent = browseMode === 'lobby' ? 'Live challenges from other players' : 'Your completed and closed matches';
+      $('browse-count').textContent = `${browseOffset} of ${browseTotal}`;
+      $('browse-more').hidden = !data.has_more;
+      if (!browseOffset) $('browse-list').innerHTML = '<div class="empty-state">Nothing to show here yet.</div>';
+    } catch (error) { $('browse-list').innerHTML = ''; $('browse-list').textContent = error.message; }
+    finally { browseBusy = false; $('browse-more').disabled = false; $('browse-more').textContent = 'Load more'; }
+  }
+  function openBrowse(mode) {
+    browseMode = mode; $('browse-backdrop').hidden = false;
+    $('browse-tab-lobby').classList.toggle('selected', mode === 'lobby');
+    $('browse-tab-history').classList.toggle('selected', mode === 'history');
+    $('browse-title').textContent = mode === 'lobby' ? 'Open challenges' : 'Match history';
+    loadBrowse(true);
+  }
+  $('open-view-all').addEventListener('click', () => openBrowse('lobby'));
+  $('history-view-all').addEventListener('click', () => openBrowse('history'));
+  $('browse-tab-lobby').addEventListener('click', () => { if (browseMode !== 'lobby') { browseMode = 'lobby'; $('browse-tab-lobby').classList.add('selected'); $('browse-tab-history').classList.remove('selected'); $('browse-title').textContent = 'Open challenges'; loadBrowse(true); } });
+  $('browse-tab-history').addEventListener('click', () => { if (browseMode !== 'history') { browseMode = 'history'; $('browse-tab-history').classList.add('selected'); $('browse-tab-lobby').classList.remove('selected'); $('browse-title').textContent = 'Match history'; loadBrowse(true); } });
+  $('browse-more').addEventListener('click', () => loadBrowse(false));
+  $('browse-close').addEventListener('click', () => { $('browse-backdrop').hidden = true; });
+  $('browse-backdrop').addEventListener('click', e => { if (e.target.id === 'browse-backdrop') $('browse-backdrop').hidden = true; });
 
   async function boot() {
     if (!token) { showGate(); setAuthMode('register'); return; }
