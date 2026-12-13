@@ -1308,6 +1308,146 @@
     #screen-home .content{padding-inline:11px}
   }
 
+
+  /* HandDuel responsive clarity pass */
+  #screen-home .content{min-height:0;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;gap:8px;padding:12px 20px 16px}
+  #screen-home .welcome-hero{min-height:0;height:clamp(148px,23dvh,190px);margin:0;padding:17px 19px;border-radius:20px;display:flex;flex-direction:column;justify-content:space-between}
+  #screen-home .welcome-hero h1{font-size:clamp(27px,6vw,36px);line-height:.98;margin-top:8px;letter-spacing:-1.3px}
+  #screen-home .welcome-hero p{font-size:11px;margin-top:4px}
+  #screen-home .hero-bottom{margin-top:8px;padding-top:8px}
+  #screen-home .stats-grid{margin:0;gap:8px}
+  #screen-home .stat-card{padding:9px 12px}
+  #screen-home .stat-card strong{font-size:19px}
+  #screen-home .daily-card{margin:0;padding:11px 14px;min-height:58px}
+  #screen-home .daily-copy{gap:1px}
+  #screen-home .daily-copy small{display:block;font-size:9px}
+  #screen-home .btn-create{margin:0;padding:13px 16px;min-height:46px}
+  #screen-home .section-title{margin:7px 0 2px;font-size:10px;letter-spacing:1.35px}
+  #screen-home .section-title-action{justify-content:space-between;gap:10px}
+  #screen-home .section-title-action::after{display:none}
+  #screen-home .section-title-action>span{display:flex;align-items:center;gap:8px}
+  #screen-home .section-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:rgba(52,211,153,.12);color:var(--accent-3);font-size:10px;letter-spacing:0}
+  #screen-home .text-action{margin-left:auto;padding:6px 10px;font-size:10px}
+  #screen-home .duel-card{min-height:58px;margin:0;padding:9px 11px;gap:9px;border-radius:13px}
+  #screen-home .duel-card .avatar{width:32px;height:32px;border-radius:10px;font-size:13px}
+  #screen-home .duel-name{font-size:12px}
+  #screen-home .duel-meta{font-size:10px}
+  #screen-home .duel-stake{font-size:11px;white-space:nowrap}
+  #screen-home .accept-chip{padding:7px 9px;font-size:10px}
+  #screen-home #open-list,#screen-home #history-list{display:flex;flex-direction:column;gap:6px}
+  #screen-home #active-section{margin:0}
+  #screen-home #active-section .section-title{margin-top:2px}
+  #screen-home .compact-empty{padding:11px 13px;margin:0;border-radius:12px;font-size:11px;line-height:1.35}
+  #screen-home .footer-note{display:none}
+  #screen-home #history-section{margin:0}
+  #screen-home #history-section .section-title{margin-top:3px}
+  #screen-home .section-title-action button[hidden]{display:none}
+  .topbar{min-height:58px;padding:10px 18px;gap:12px}
+  .topbar-right{display:flex;align-items:center;gap:7px;min-width:0}
+  .topbar-right .icon-btn{width:38px;height:38px;flex:0 0 38px}
+  .topbar-right .balance{margin-left:2px}
+  .browse-panel{width:min(100%,960px);max-height:min(90dvh,880px);padding:clamp(18px,3vw,30px);border-radius:24px}
+  .browse-head h2{font-size:clamp(23px,3vw,30px)}
+  .browse-head p{font-size:13px}
+  .browse-tabs{margin:20px 0 14px}
+  .browse-tabs button{font:700 13px/1.2 inherit;padding:13px 16px}
+  .browse-list{display:flex;flex-direction:column;gap:9px;padding:2px 4px 4px 0}
+  .browse-card{margin:0;min-height:72px;padding:13px 15px;border-radius:15px;gap:13px}
+  .browse-card .avatar{width:42px;height:42px;border-radius:13px}
+  .browse-card .duel-name{font-size:14px}
+  .browse-card .duel-meta{font-size:11px;line-height:1.4}
+  .browse-card .duel-stake{font-size:13px;white-space:nowrap}
+  .browse-card .accept-chip{min-width:76px;padding:9px 12px}
+  .browse-foot{padding-top:15px;font-size:12px}
+  .browse-foot .btn{min-width:132px}
+  .browse-list .empty-state{padding:34px 16px;text-align:center}
+  .settings-panel,.rules-panel{max-height:min(90dvh,760px);overscroll-behavior:contain}
+  .settings-panel .setting-row{align-items:center}
+  .settings-panel .setting-row .text-action{white-space:nowrap;text-decoration:none}
+  .topbar .brand{font-size:15px}
+  @media(min-width:900px){
+    .app{max-width:1320px}
+    #screen-home .content{width:100%;max-width:1260px;margin:0 auto;padding:20px 32px 22px;grid-template-columns:minmax(0,1.15fr) minmax(360px,.85fr);grid-template-areas:
+      "hero stats"
+      "hero daily"
+      "create create"
+      "active active"
+      "open-title history"
+      "open-list history";gap:12px 24px;align-content:start}
+    #screen-home .welcome-hero{grid-area:hero;height:100%;min-height:250px;padding:24px 26px}
+    #screen-home .welcome-hero h1{font-size:clamp(36px,3.5vw,48px);margin-top:16px}
+    #screen-home .welcome-hero p{font-size:13px}
+    #screen-home .stats-grid{grid-area:stats;align-self:end}
+    #screen-home .daily-card{grid-area:daily;min-height:76px;align-self:start;padding:16px}
+    #screen-home #btn-create{grid-area:create;max-width:none;min-height:52px}
+    #screen-home #active-section{grid-area:active}
+    #screen-home>.content>.section-title-action{grid-area:open-title}
+    #screen-home #open-list{grid-area:open-list}
+    #screen-home #history-section{grid-area:history;align-self:stretch}
+    #screen-home #history-section .section-title{margin-top:7px}
+    #screen-home #history-list{display:flex;flex-direction:column}
+    #screen-home #open-list .duel-card,#screen-home #history-list .duel-card{min-height:72px}
+    #screen-home #open-list .duel-card .duel-name,#screen-home #history-list .duel-card .duel-name{font-size:13px}
+    .topbar{padding:13px 32px;min-height:66px}
+  }
+  @media(max-width:700px){
+    .topbar{padding:9px 13px;gap:8px}
+    .topbar-right{gap:5px}
+    .topbar-right .icon-btn{width:35px;height:35px;flex-basis:35px}
+    .topbar .brand{font-size:13px;letter-spacing:1px;gap:7px}
+    .topbar .brand-mark{width:23px;height:23px}
+    .topbar .balance{padding:7px 9px;font-size:11px;white-space:nowrap}
+    #screen-home .content{padding:10px 13px 14px;gap:7px}
+    #screen-home .welcome-hero{height:clamp(142px,21dvh,174px);padding:14px 16px}
+    #screen-home .welcome-hero h1{font-size:clamp(25px,7vw,32px);margin-top:6px}
+    #screen-home .welcome-hero p{font-size:10px}
+    #screen-home .daily-copy small{display:none}
+    #screen-home .daily-card{min-height:52px;padding:9px 11px}
+    #screen-home .daily-kicker{font-size:7px}
+    #screen-home .daily-copy strong{font-size:12px}
+    #screen-home .daily-claim{padding:8px 11px;font-size:10px}
+    #screen-home .stat-card{padding:8px 10px}
+    #screen-home .stat-card span{font-size:7px}
+    #screen-home .stat-card strong{font-size:17px}
+    #screen-home .duel-card{min-height:54px;padding:8px 9px}
+    #screen-home .duel-card .avatar{width:30px;height:30px}
+    #screen-home .duel-meta{font-size:9px}
+    .browse-backdrop{padding:10px}
+    .browse-panel{max-height:95dvh;padding:15px;border-radius:18px}
+    .browse-tabs{gap:6px;margin:14px 0 10px}
+    .browse-tabs button{font-size:11px;padding:11px 8px}
+    .browse-card{gap:8px;padding:10px}
+    .browse-card .avatar{width:34px;height:34px;flex-basis:34px}
+    .browse-card .duel-name{font-size:12px}
+    .browse-card .duel-meta{font-size:9px}
+    .browse-card .duel-stake{font-size:11px}
+    .browse-card .accept-chip{min-width:62px;padding:8px 8px;font-size:10px}
+    .browse-foot{gap:8px}
+    .browse-foot .btn{min-width:108px;padding:10px 12px}
+  }
+  @media(max-width:390px){
+    .topbar{padding-inline:9px;gap:5px}
+    .topbar .brand{font-size:12px;letter-spacing:.6px}
+    .topbar-right{gap:4px}
+    .topbar-right .icon-btn{width:32px;height:32px;flex-basis:32px}
+    .topbar .balance{font-size:10px;padding:6px 7px;gap:4px}
+    #screen-home .content{padding-inline:10px}
+    #screen-home .welcome-hero{height:145px;padding:12px 14px}
+    #screen-home .welcome-hero h1{font-size:25px}
+    #screen-home .section-title{font-size:9px}
+    #screen-home .duel-card .duel-stake{font-size:10px}
+  }
+  @media(max-height:640px){
+    #screen-home .content{overflow-y:auto;scrollbar-width:none}
+    #screen-home .content::-webkit-scrollbar{display:none}
+    #screen-home .welcome-hero{height:128px}
+    #screen-home .welcome-hero h1{font-size:24px;margin-top:4px}
+    #screen-home .welcome-hero p{display:none}
+    #screen-home .daily-card{min-height:46px}
+    #screen-home .stats-grid{gap:5px}
+    #screen-home .stat-card{padding:6px 8px}
+  }
+
 </style>
 </head>
 <body>
@@ -1366,7 +1506,6 @@
         </div>
       </div>
       <div class="topbar-right">
-        <button class="icon-btn" id="sound-toggle" type="button" aria-label="Toggle sound" title="Toggle sound">♫</button>
         <button class="icon-btn" id="settings-open" type="button" aria-label="Open settings" title="Settings">⚙</button>
         <button class="icon-btn friend-icon-btn" id="friend-hub-open" type="button" aria-label="Friends and challenges" title="Friends and challenges"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
         <button class="icon-btn account-icon-btn" id="account-open" type="button" aria-label="Account and sign out" title="Account"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></button>
@@ -1409,19 +1548,15 @@
         <div id="active-list"></div>
       </div>
 
-      <div class="section-title section-title-action"><span>Open Challenges</span><button class="text-action" id="open-view-all" type="button">View all</button></div>
+      <div class="section-title section-title-action"><span>Open Challenges <small class="section-count" id="open-count">0</small></span><button class="text-action" id="open-view-all" type="button">View all</button></div>
       <div id="open-list"></div>
 
       <div id="history-section" class="hidden">
-        <div class="section-title section-title-action"><span>Recent Matches</span><button class="text-action" id="history-view-all" type="button">View all</button></div>
+        <div class="section-title section-title-action"><span>Recent Matches <small class="section-count" id="history-count">0</small></span><button class="text-action" id="history-view-all" type="button">View all</button></div>
         <div id="history-list"></div>
       </div>
 
-      <div class="footer-note">
-        Live player challenges · Virtual coins only<br>
-        <span>No simulated opponents. Your balance and results are linked to your account.</span><br>
-        <a id="reset-link">Remove old demo data from this browser</a>
-      </div>
+      
     </div>
   </section>
 
@@ -1578,6 +1713,7 @@
     <input id="player-name-input" class="name-input" maxlength="18" autocomplete="nickname" placeholder="Choose a name">
     <div class="setting-row"><div><strong>Game sounds</strong><small>Subtle sound effects during play</small></div><button class="switch-btn" id="sound-setting" type="button" aria-pressed="true">ON</button></div>
     <div class="setting-row"><div><strong>How to play</strong><small>Learn the rules before your next duel</small></div><button class="text-action" id="rules-open" type="button">View rules</button></div>
+    <div class="setting-row"><div><strong>Browser data</strong><small>Remove old demo-only data saved on this device. Your account is not affected.</small></div><a id="reset-link" class="text-action" href="#">Clear</a></div>
     <p class="settings-footnote">HandDuel uses account-based player challenges. Coins are virtual and have no cash value.</p>
     <button class="btn btn-primary" id="settings-save" type="button">Save settings</button>
   </section>
