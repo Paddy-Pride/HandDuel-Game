@@ -1478,6 +1478,40 @@
     #screen-reveal .result-banner{padding:6px 0}
   }
 
+  /* Keep the player identity row inside the mobile hero card. */
+  @media(max-width:700px){
+    #screen-home .welcome-hero{
+      height:auto;
+      min-height:166px;
+      padding-bottom:13px;
+      justify-content:flex-start;
+      gap:0;
+    }
+    #screen-home .welcome-hero h1{
+      font-size:clamp(24px,6.7vw,30px);
+      margin-top:7px;
+      line-height:.98;
+    }
+    #screen-home .welcome-hero p{margin-top:5px}
+    #screen-home .hero-bottom{
+      display:flex;
+      visibility:visible;
+      min-height:30px;
+      margin-top:auto;
+      padding-top:8px;
+      flex-shrink:0;
+      position:relative;
+      z-index:2;
+    }
+    #screen-home .hero-bottom div:first-child{display:flex;visibility:visible}
+    #screen-home #player-name-display{display:block;visibility:visible;max-width:65vw;overflow:hidden;text-overflow:ellipsis}
+  }
+  @media(max-height:640px) and (max-width:700px){
+    #screen-home .welcome-hero{height:auto;min-height:158px}
+    #screen-home .welcome-hero p{display:block}
+    #screen-home .hero-bottom{margin-top:7px}
+  }
+
 </style>
 </head>
 <body>
