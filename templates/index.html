@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#08090d">
 <meta name="description" content="HandDuel — challenge real players in a hand-guessing duel. Virtual coins only.">
 <title>HandDuel — The Arena</title>
@@ -1151,6 +1151,100 @@
   }
   @media (prefers-reduced-motion:reduce) {
     *,*::before,*::after { scroll-behavior:auto !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
+  }
+
+
+  /* Single-screen responsive game layout: keep the page fixed to the viewport. */
+  html, body {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  body { min-height: 0; }
+  .app {
+    width: 100%;
+    max-width: 560px;
+    height: 100%;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .screen {
+    inset: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+  .screen.active {
+    min-height: 0;
+    height: 100%;
+    flex: 1 1 auto;
+  }
+  .topbar { flex: 0 0 auto; }
+  .content {
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .welcome-hero { min-height: 0; }
+  .section-title { margin-top: clamp(10px, 2vh, 20px); margin-bottom: 8px; }
+  .btn-create { padding: clamp(12px, 2vh, 17px); }
+
+  /* Tablets and desktops use the available width without changing the visual language. */
+  @media (min-width: 700px) {
+    .app {
+      max-width: 1080px;
+      border-inline: 1px solid rgba(255,255,255,.06);
+      box-shadow: 0 28px 100px rgba(0,0,0,.32);
+    }
+    .screen.active { min-height: 0; }
+    .topbar { padding: 16px clamp(22px, 4vw, 48px) 12px; }
+    .content {
+      width: 100%;
+      max-width: 960px;
+      margin-inline: auto;
+      padding: 10px clamp(22px, 4vw, 48px) 16px;
+    }
+    .welcome-hero { min-height: clamp(170px, 27vh, 245px); }
+  }
+
+  /* Short phone/tablet viewports: tighten spacing, never force page scrolling. */
+  @media (max-height: 760px) {
+    .topbar { padding-top: 9px; padding-bottom: 8px; }
+    .content { padding-top: 5px; padding-bottom: 8px; }
+    .welcome-hero { margin: 6px 0 8px; padding: 15px 17px 13px; }
+    .welcome-hero h1 { margin-top: 11px; font-size: clamp(27px, 7vw, 36px); }
+    .welcome-hero p { margin-top: 7px; }
+    .hero-bottom { margin-top: 11px; }
+    .stat-card { padding: 8px 10px; }
+    .stats-grid { margin-bottom: 8px; }
+    .daily-card { padding: 9px 11px; margin-bottom: 7px; }
+    .section-title { margin: 9px 0 6px; }
+    .btn-create { margin-top: 3px; margin-bottom: 4px; }
+    .mt-6 { margin-top: 12px; }
+  }
+  @media (max-width: 560px) {
+    .app { max-width: none; }
+    .content { padding-left: 16px; padding-right: 16px; }
+  }
+  @media (max-height: 640px) {
+    .welcome-hero { padding: 10px 14px; }
+    .welcome-hero h1 { margin-top: 7px; font-size: clamp(24px, 6vw, 31px); }
+    .welcome-hero p { margin-top: 5px; font-size: 11px; }
+    .hero-bottom { margin-top: 7px; }
+    .daily-copy small { display: none; }
+    .daily-card { padding: 7px 10px; }
+    .stat-card { padding: 6px 8px; }
+    .stat-card strong { font-size: 18px; }
+  }
+
+  /* Modal panels may scroll internally; the underlying game page remains fixed. */
+  .deploy-hub { overflow-y: auto; }
+  .deploy-friends-panel, .settings-panel, .rules-panel {
+    overscroll-behavior: contain;
   }
 
 </style>
