@@ -201,6 +201,9 @@ def expire_open_challenges():
     rows = c.execute("SELECT id,creator_id,stake FROM challenges WHERE status='open' AND expires_at<=?", (now,)).fetchall()
     changed = False
     for row in rows:
+        # Keep lock ordering consistent with create/accept/cancel operations:
+        # account first, challenge second. This avoids expiry/refund deadlocks.
+        lock_user_row(c, row['creator_id'])
         updated = c.execute(
             "UPDATE challenges SET status='expired' WHERE id=? AND status='open' AND expires_at<=?",
             (row['id'], now)
