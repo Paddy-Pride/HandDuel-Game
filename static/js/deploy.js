@@ -337,10 +337,21 @@
       this.state.busy = true; $('btn-post').disabled = true; $('btn-post').textContent = 'Posting challenge…';
       try {
         const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
+        // The POST response is authoritative. Refresh first to reconcile any
+        // dashboard poll already in flight, then ensure its snapshot includes
+        // the challenge just created before rendering the home screen.
         this.state.coins = result.balance;
         this.state.busy = false;
         await refreshDashboard(true, true);
-        this.renderHome(); this.showScreen('home');
+        if (!dashboard) dashboard = { active_challenges: [], open_challenges: [], history: [], stats: { wins: 0, losses: 0, win_rate: null }, daily_claimed: false, user: window.HANDDUEL_USER };
+        dashboard.active_challenges = dashboard.active_challenges || [];
+        if (!dashboard.active_challenges.some(item => item.id === result.challenge.id)) {
+          dashboard.active_challenges.unshift(result.challenge);
+        }
+        if (dashboard.user) dashboard.user.balance = result.balance;
+        if (window.HANDDUEL_USER) window.HANDDUEL_USER.balance = result.balance;
+        this.renderHome();
+        this.showScreen('home');
         $('friend-hub').hidden = false;
         setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
         toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
