@@ -233,9 +233,12 @@
     // While this player has an active challenge, check frequently so the
     // creator sees settlement and can play again without a manual reload.
     // Return to a lighter interval once no active match remains.
+    let idlePollTicks = 0;
     polling = setInterval(() => {
       if (document.hidden || !token) return;
       const hasActiveChallenge = (dashboard?.active_challenges || []).length > 0;
+      if (!hasActiveChallenge && ++idlePollTicks < 4) return;
+      idlePollTicks = 0;
       refreshDashboard(true, hasActiveChallenge);
     }, 2500);
   }
