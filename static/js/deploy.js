@@ -326,7 +326,9 @@
       });
 
       const createBtn = $('btn-create');
-      if (activeItems.length) { createBtn.disabled = true; createBtn.textContent = 'Finish your active challenge first'; }
+      // Do not permanently lock the button from a possibly stale dashboard snapshot.
+      // startCreate performs a fresh server check before opening the create screen.
+      if (activeItems.length) { createBtn.disabled = false; createBtn.textContent = 'Check match status'; }
       else if (user.balance < 500) { createBtn.disabled = true; createBtn.textContent = 'Not enough coins'; }
       else { createBtn.disabled = false; createBtn.textContent = 'Create Duel'; }
 
@@ -345,18 +347,42 @@
         historyList.appendChild(card);
       });
     };
-    Game.startCreate = function () {
+    Game.startCreate = async function () {
       if (!window.HANDDUEL_USER) { showGate(); return; }
-      if ((dashboard?.active_challenges || []).length) { toast('Finish or cancel your active challenge first.'); return; }
-      if (this.state.coins < 500) { toast('You need at least 500 virtual coins.'); return; }
-      this.state.selectedStake = [500,1000,2000,5000].filter(n => n <= this.state.coins).pop() || 500;
-      this.state.selectedHand = null;
-      this.state.challengeVisibility = 'public';
-      $('visibility-public').classList.add('selected'); $('visibility-private').classList.remove('selected');
-      $('visibility-public').setAttribute('aria-pressed', 'true'); $('visibility-private').setAttribute('aria-pressed', 'false');
-      this.renderStakeSelector(); this.renderCreateHands(); this.showScreen('create');
-      $('btn-post').disabled = true; $('btn-post').textContent = 'Post Challenge';
-      $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
+      const createBtn = $('btn-create');
+      if (createBtn) { createBtn.disabled = true; createBtn.textContent = 'Checking…'; }
+      try {
+        // Always check the authoritative server state on click. This prevents
+        // an old dashboard snapshot from trapping either player until refresh.
+        const latest = await api('/dashboard', null, 'GET');
+        dashboard = latest;
+        window.HANDDUEL_USER = latest.user;
+        this.state.coins = latest.user.balance;
+        this.state.playerName = latest.user.username;
+        if ((latest.active_challenges || []).length) {
+          this.renderHome();
+          toast('You still have a live challenge. Finish or cancel it first.');
+          return;
+        }
+        if (Number(latest.user.balance) < 500) {
+          this.renderHome();
+          toast('You need at least 500 virtual coins.');
+          return;
+        }
+        this.renderHome();
+        this.state.selectedStake = [500,1000,2000,5000].filter(n => n <= this.state.coins).pop() || 500;
+        this.state.selectedHand = null;
+        this.state.challengeVisibility = 'public';
+        $('visibility-public').classList.add('selected'); $('visibility-private').classList.remove('selected');
+        $('visibility-public').setAttribute('aria-pressed', 'true'); $('visibility-private').setAttribute('aria-pressed', 'false');
+        this.renderStakeSelector(); this.renderCreateHands(); this.showScreen('create');
+        $('btn-post').disabled = true; $('btn-post').textContent = 'Post Challenge';
+        $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
+      } catch (error) {
+        toast('Could not verify your match status. Please try again.');
+      } finally {
+        if (createBtn) { createBtn.disabled = false; this.renderHome(); }
+      }
     };
     Game.postChallenge = async function () {
       if (!this.state.selectedHand || postingChallenge) return;
