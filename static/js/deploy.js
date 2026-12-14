@@ -367,18 +367,31 @@
       $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
     };
     Game.postChallenge = async function () {
-      if (!this.state.selectedHand || this.state.busy) return;
-      this.state.busy = true; $('btn-post').disabled = true; $('btn-post').textContent = 'Posting challenge…';
+      // Posting has its own lock. Game.state.busy is shared with hand-selection
+      // and reveal animations, so it must not suppress a valid post after settlement.
+      if (!this.state.selectedHand || postingChallenge) return;
+      postingChallenge = true;
+      const btn = $('btn-post');
+      btn.disabled = true;
+      btn.textContent = 'Posting challenge…';
       try {
         const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
         this.state.coins = result.balance;
         this.state.busy = false;
-        await refreshDashboard(true);
+        this.state.selectedHand = null;
+        await refreshDashboard(true, true);
         this.renderHome(); this.showScreen('home');
         $('friend-hub').hidden = false;
         setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
         toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
-      } catch (error) { this.state.busy = false; toast(error.message); $('btn-post').disabled = false; this.updatePostButton(); }
+      } catch (error) {
+        this.state.busy = false;
+        toast(error.message);
+        btn.disabled = false;
+        this.updatePostButton();
+      } finally {
+        postingChallenge = false;
+      }
     };
     Game.startGuess = function (challenge) {
       if (this.state.busy) return;
