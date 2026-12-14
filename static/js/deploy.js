@@ -280,7 +280,7 @@
           <div class="duel-stake"><div class="coin-dot"></div>${this.formatCoins(challenge.stake)}</div>`;
         if (own) {
           const cancel = document.createElement('button'); cancel.className = 'accept-chip'; cancel.textContent = 'Cancel';
-          cancel.addEventListener('click', async e => { e.stopPropagation(); try { await api(`/challenges/${challenge.id}/cancel`, {}, 'POST'); await refreshDashboard(true); toast('Challenge cancelled. Stake returned.'); } catch (err) { toast(err.message); } });
+          cancel.addEventListener('click', async e => { e.stopPropagation(); try { await api(`/challenges/${challenge.id}/cancel`, {}, 'POST'); await refreshDashboard(true, true); toast('Challenge cancelled. Stake returned.'); } catch (err) { toast(err.message); } });
           card.appendChild(cancel);
           const copy = document.createElement('button'); copy.className = 'accept-chip'; copy.textContent = 'Copy code';
           copy.addEventListener('click', async e => { e.stopPropagation(); await navigator.clipboard.writeText(challenge.invite_code); toast('Invite code copied.'); });
@@ -421,7 +421,9 @@
           salt:c.result.salt, guess:c.result.guess, winner_id:c.result.winner_id,
           verified:c.result.verified, opponentName:c.creator.username };
         this.state.busy = false; activeGuess = null;
-        await refreshDashboard(true);
+        // Acceptance settles the match immediately on the server. Force a new
+        // dashboard read so an older lobby poll cannot keep Create Duel locked.
+        await refreshDashboard(true, true);
         this.runReveal(reveal, 'challenger');
       } catch (error) { this.state.busy = false; btn.disabled = false; btn.textContent = 'Confirm choice'; toast(error.message); }
     };
@@ -445,8 +447,10 @@
       $('result-banner').classList.add('show');
       if (won) { AudioFX.play('win'); spawnParticles(window.innerWidth/2, window.innerHeight*.4); } else AudioFX.play('lose');
       $('reveal-actions').style.opacity = '1'; $('reveal-actions').style.pointerEvents = 'auto';
-      $('btn-play-again').onclick = async () => { await refreshDashboard(true); this.renderHome(); this.showScreen('home'); };
-      await refreshDashboard(true);
+      $('btn-play-again').onclick = async () => { await refreshDashboard(true, true); this.renderHome(); this.showScreen('home'); };
+      // A result can arrive while an older poll is still in flight. Queue a
+      // fresh read after it so balances and active-challenge state are current.
+      await refreshDashboard(true, true);
     };
   }
 
