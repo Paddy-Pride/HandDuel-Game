@@ -361,7 +361,38 @@
         $('friend-hub').hidden = false;
         setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
         toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
-      } catch (error) { this.state.busy = false; toast(error.message); $('btn-post').disabled = false; this.updatePostButton(); }
+      } catch (error) {
+        this.state.busy = false;
+        // A connection can fail after the server has committed the challenge.
+        // Re-read the authoritative dashboard before asking the player to retry,
+        // otherwise a successful post can look like a failed one.
+        let recovered = false;
+        try {
+          const latest = await api('/dashboard', null, 'GET');
+          applyDashboard(latest, true);
+          const created = (latest.active_challenges || []).find(item => item.is_creator);
+          const alreadyAccepted = (latest.history || []).find(item => item.is_creator && item.status === 'settled');
+          if (created || alreadyAccepted) {
+            recovered = true;
+            this.renderHome();
+            this.showScreen('home');
+            $('friend-hub').hidden = false;
+            if (created) {
+              setMessage('room-status', `Challenge created. Share invite code ${created.invite_code} with your friend.`);
+              toast('Your challenge was created. The latest server data has been restored.');
+            } else {
+              toast('Your challenge was created and has already been accepted. Your match history is updated.');
+            }
+          }
+        } catch (recoveryError) {
+          console.warn('Could not reconcile challenge submission:', recoveryError);
+        }
+        if (!recovered) {
+          toast(error.message || 'Challenge was not confirmed. Please try again.');
+          $('btn-post').disabled = false;
+          this.updatePostButton();
+        }
+      }
       finally { postingChallenge = false; }
     };
     Game.startGuess = function (challenge) {
