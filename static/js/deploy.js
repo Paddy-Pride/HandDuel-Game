@@ -353,126 +353,32 @@
         historyList.appendChild(card);
       });
     };
-    Game.startCreate = async function () {
+    Game.startCreate = function () {
       if (!window.HANDDUEL_USER) { showGate(); return; }
-      const createBtn = $('btn-create');
-      if (createBtn) { createBtn.disabled = true; createBtn.textContent = 'Checking…'; }
-      try {
-        // Always check the authoritative server state on click. This prevents
-        // an old dashboard snapshot from trapping either player until refresh.
-        const latest = await api('/dashboard', null, 'GET');
-        dashboard = latest;
-        window.HANDDUEL_USER = latest.user;
-        this.state.coins = latest.user.balance;
-        this.state.playerName = latest.user.username;
-        if ((latest.active_challenges || []).length) {
-          this.renderHome();
-          toast('You still have a live challenge. Finish or cancel it first.');
-          return;
-        }
-        if (Number(latest.user.balance) < 500) {
-          this.renderHome();
-          toast('You need at least 500 virtual coins.');
-          return;
-        }
-        this.renderHome();
-        this.state.selectedStake = [500,1000,2000,5000].filter(n => n <= this.state.coins).pop() || 500;
-        this.state.selectedHand = null;
-        this.state.challengeVisibility = 'public';
-        $('visibility-public').classList.add('selected'); $('visibility-private').classList.remove('selected');
-        $('visibility-public').setAttribute('aria-pressed', 'true'); $('visibility-private').setAttribute('aria-pressed', 'false');
-        this.renderStakeSelector(); this.renderCreateHands(); this.showScreen('create');
-        $('btn-post').disabled = true; $('btn-post').textContent = 'Post Challenge';
-        $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
-      } catch (error) {
-        toast('Could not verify your match status. Please try again.');
-      } finally {
-        if (createBtn) { createBtn.disabled = false; this.renderHome(); }
-      }
+      if ((dashboard?.active_challenges || []).length) { toast('Finish or cancel your active challenge first.'); return; }
+      if (this.state.coins < 500) { toast('You need at least 500 virtual coins.'); return; }
+      this.state.selectedStake = [500,1000,2000,5000].filter(n => n <= this.state.coins).pop() || 500;
+      this.state.selectedHand = null;
+      this.state.challengeVisibility = 'public';
+      $('visibility-public').classList.add('selected'); $('visibility-private').classList.remove('selected');
+      $('visibility-public').setAttribute('aria-pressed', 'true'); $('visibility-private').setAttribute('aria-pressed', 'false');
+      this.renderStakeSelector(); this.renderCreateHands(); this.showScreen('create');
+      $('btn-post').disabled = true; $('btn-post').textContent = 'Post Challenge';
+      $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
     };
     Game.postChallenge = async function () {
-      if (!this.state.selectedHand || postingChallenge) return;
-      postingChallenge = true;
-      const submittedAt = Math.floor(Date.now() / 1000);
-      const stake = Number(this.state.selectedStake);
-      this.state.busy = true;
-      $('btn-post').disabled = true;
-      $('btn-post').textContent = 'Posting challenge…';
-
-      const showCreatedChallenge = challenge => {
-        if (!challenge || !challenge.id) {
-          throw new Error('The server accepted the post but returned no challenge details. Your balance and match are being checked.');
-        }
-        if (!dashboard) dashboard = {
-          active_challenges: [], open_challenges: [], history: [],
-          stats: { wins: 0, losses: 0, win_rate: null },
-          daily_claimed: false, user: window.HANDDUEL_USER
-        };
-        dashboard.active_challenges = (dashboard.active_challenges || [])
-          .filter(item => String(item.id) !== String(challenge.id));
-        dashboard.active_challenges.unshift(challenge);
-        const confirmedBalance = Number(challenge.balance ?? window.HANDDUEL_USER?.balance);
-        if (dashboard.user && Number.isFinite(confirmedBalance)) dashboard.user.balance = confirmedBalance;
-        if (window.HANDDUEL_USER && Number.isFinite(confirmedBalance)) {
-          window.HANDDUEL_USER.balance = confirmedBalance;
-        }
-        this.state.busy = false;
-        // Navigate first: a rendering problem must never hide a confirmed server post.
-        this.showScreen('home');
-        $('friend-hub').hidden = false;
-        try { this.renderHome(); }
-        catch (renderError) { console.error('Challenge was created; home refresh failed:', renderError); }
-        const confirmation = `Challenge created successfully. Share invite code ${challenge.invite_code || 'shown in Active Challenges'} with your friend.`;
-        setMessage('room-status', confirmation);
-        toast('Challenge posted successfully.');
-      };
-
+      if (!this.state.selectedHand || this.state.busy) return;
+      this.state.busy = true; $('btn-post').disabled = true; $('btn-post').textContent = 'Posting challenge…';
       try {
-        const result = await api('/challenges', {
-          stake, hand: this.state.selectedHand,
-          visibility: this.state.challengeVisibility || 'public'
-        }, 'POST');
-
-        // The successful POST response is the source of truth. Show its exact
-        // challenge immediately; do not make the player wait on a second request.
-        result.challenge.balance = result.balance;
-        showCreatedChallenge(result.challenge);
-        // Reconcile balances/history in the background. A slow dashboard read
-        // must never turn a successful post into an apparent failure.
-        refreshDashboard(true, true);
-      } catch (error) {
-        // A network can fail after the server commits. Only recover this attempt
-        // when a newly-created challenge matches its timestamp and stake.
-        let recovered = false;
-        try {
-          const latest = await api('/dashboard', null, 'GET');
-          const created = (latest.active_challenges || []).find(item =>
-            item.is_creator &&
-            Number(item.stake) === stake &&
-            Number(item.created_at) >= submittedAt - 10
-          );
-          if (created) {
-            dashboard = latest;
-            window.HANDDUEL_USER = latest.user;
-            created.balance = latest.user.balance;
-            showCreatedChallenge(created);
-            recovered = true;
-          } else {
-            applyDashboard(latest, true);
-          }
-        } catch (recoveryError) {
-          console.warn('Could not reconcile challenge submission:', recoveryError);
-        }
-        if (!recovered) {
-          this.state.busy = false;
-          toast(error.message || 'Challenge was not posted. Please try again.');
-          $('btn-post').disabled = false;
-          this.updatePostButton();
-        }
-      } finally {
+        const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
+        this.state.coins = result.balance;
         this.state.busy = false;
-        postingChallenge = false;
-      }
+        await refreshDashboard(true);
+        this.renderHome(); this.showScreen('home');
+        $('friend-hub').hidden = false;
+        setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
+        toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
+      } catch (error) { this.state.busy = false; toast(error.message); $('btn-post').disabled = false; this.updatePostButton(); }
     };
     Game.startGuess = function (challenge) {
       if (this.state.busy) return;
@@ -701,27 +607,5 @@
       true);
     console.warn('HandDuel startup could not reach the server:', lastError);
   }
-  // Own the Post Challenge click at the document capture phase. This prevents
-  // any older prototype/bubble handler or parent navigation handler from
-  // swallowing the authenticated submission after a match has settled.
-  document.addEventListener('click', event => {
-    const button = event.target && event.target.closest
-      ? event.target.closest('#btn-post') : null;
-    if (!button) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.stopImmediatePropagation();
-    if (typeof Game !== 'undefined' && typeof Game.postChallenge === 'function') {
-      Promise.resolve(Game.postChallenge()).catch(error => {
-        console.error('Post Challenge click failed:', error);
-        toast(error?.message || 'Could not post challenge. Please try again.');
-        postingChallenge = false;
-        Game.state.busy = false;
-        button.disabled = false;
-        Game.updatePostButton();
-      });
-    }
-  }, true);
-
   handleAccountLink().then(handled => { if (!handled) boot(); });
 })();
