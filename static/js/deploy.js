@@ -400,6 +400,9 @@
       $('btn-post').textContent = 'Posting challenge…';
 
       const showCreatedChallenge = challenge => {
+        if (!challenge || !challenge.id) {
+          throw new Error('The server accepted the post but returned no challenge details. Your balance and match are being checked.');
+        }
         if (!dashboard) dashboard = {
           active_challenges: [], open_challenges: [], history: [],
           stats: { wins: 0, losses: 0, win_rate: null },
@@ -408,16 +411,20 @@
         dashboard.active_challenges = (dashboard.active_challenges || [])
           .filter(item => String(item.id) !== String(challenge.id));
         dashboard.active_challenges.unshift(challenge);
-        if (dashboard.user) dashboard.user.balance = Number(challenge.balance ?? dashboard.user.balance);
-        if (window.HANDDUEL_USER && challenge.balance != null) {
-          window.HANDDUEL_USER.balance = Number(challenge.balance);
+        const confirmedBalance = Number(challenge.balance ?? window.HANDDUEL_USER?.balance);
+        if (dashboard.user && Number.isFinite(confirmedBalance)) dashboard.user.balance = confirmedBalance;
+        if (window.HANDDUEL_USER && Number.isFinite(confirmedBalance)) {
+          window.HANDDUEL_USER.balance = confirmedBalance;
         }
         this.state.busy = false;
-        this.renderHome();
+        // Navigate first: a rendering problem must never hide a confirmed server post.
         this.showScreen('home');
         $('friend-hub').hidden = false;
-        setMessage('room-status', `Challenge created. Share invite code ${challenge.invite_code} with your friend.`);
-        toast('Challenge posted successfully. Your stake is held until the match settles or is cancelled.');
+        try { this.renderHome(); }
+        catch (renderError) { console.error('Challenge was created; home refresh failed:', renderError); }
+        const confirmation = `Challenge created successfully. Share invite code ${challenge.invite_code || 'shown in Active Challenges'} with your friend.`;
+        setMessage('room-status', confirmation);
+        toast('Challenge posted successfully.');
       };
 
       try {
