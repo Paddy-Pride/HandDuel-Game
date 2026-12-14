@@ -230,11 +230,14 @@
   }
   function startPolling() {
     if (polling) clearInterval(polling);
-    // Keep the lobby and both players' balances close to real time without
-    // stacking requests when a mobile connection is slow or the tab is hidden.
+    // While this player has an active challenge, check frequently so the
+    // creator sees settlement and can play again without a manual reload.
+    // Return to a lighter interval once no active match remains.
     polling = setInterval(() => {
-      if (!document.hidden) refreshDashboard(true);
-    }, 10000);
+      if (document.hidden || !token) return;
+      const hasActiveChallenge = (dashboard?.active_challenges || []).length > 0;
+      refreshDashboard(true, hasActiveChallenge);
+    }, 2500);
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && token) refreshDashboard(true);
