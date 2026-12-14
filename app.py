@@ -10,7 +10,11 @@ DATABASE_URL = os.environ.get('DATABASE_URL')
 if DATABASE_URL:
     import psycopg
     from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
     from psycopg import IntegrityError as PostgresIntegrityError
+    _dsn = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
+    DB_POOL = ConnectionPool(conninfo=_dsn, min_size=1, max_size=8, timeout=10, open=False)
+    DB_POOL.open(wait=False)
     DB_INTEGRITY_ERROR = (sqlite3.IntegrityError, PostgresIntegrityError)
 else:
     DB_INTEGRITY_ERROR = sqlite3.IntegrityError
@@ -24,21 +28,26 @@ socketio = SocketIO(app, cors_allowed_origins=os.environ.get('CORS_ORIGINS', '')
 
 
 class PostgresConnection:
-    def __init__(self, connection):
+    def __init__(self, connection, pool=None):
         self.connection = connection
+        self.pool = pool
     def execute(self, sql, params=None):
         sql = sql.replace('BEGIN IMMEDIATE', 'BEGIN').replace('?', '%s')
         return self.connection.execute(sql, params or ())
     def commit(self): return self.connection.commit()
     def rollback(self): return self.connection.rollback()
-    def close(self): return self.connection.close()
+    def close(self):
+        if self.pool:
+            self.pool.putconn(self.connection)
+        else:
+            self.connection.close()
 
 
 def db():
     if 'db' not in g:
         if DATABASE_URL:
-            dsn = DATABASE_URL.replace('postgres://', 'postgresql://', 1)
-            g.db = PostgresConnection(psycopg.connect(dsn, row_factory=dict_row, connect_timeout=15))
+            g.db = PostgresConnection(DB_POOL.getconn(), DB_POOL)
+            g.db.connection.row_factory = dict_row
         else:
             g.db = sqlite3.connect(DATABASE, timeout=15)
             g.db.row_factory = sqlite3.Row
@@ -299,8 +308,17 @@ def fail(message, status=400):
 
 
 def user_public(user_id):
-    row = db().execute('SELECT id,username FROM users WHERE id=?', (user_id,)).fetchone()
-    return dict(row) if row else None
+    if not user_id:
+        return None
+    # Cache counterpart names for this request so dashboard/history rendering
+    # does not repeat the same user lookup for every challenge card.
+    cache = getattr(g, 'public_user_cache', None)
+    if cache is None:
+        cache = g.public_user_cache = {}
+    if user_id not in cache:
+        row = db().execute('SELECT id,username FROM users WHERE id=?', (user_id,)).fetchone()
+        cache[user_id] = dict(row) if row else None
+    return cache[user_id]
 
 
 def expire_open_challenges():
