@@ -701,5 +701,27 @@
       true);
     console.warn('HandDuel startup could not reach the server:', lastError);
   }
+  // Own the Post Challenge click at the document capture phase. This prevents
+  // any older prototype/bubble handler or parent navigation handler from
+  // swallowing the authenticated submission after a match has settled.
+  document.addEventListener('click', event => {
+    const button = event.target && event.target.closest
+      ? event.target.closest('#btn-post') : null;
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    if (typeof Game !== 'undefined' && typeof Game.postChallenge === 'function') {
+      Promise.resolve(Game.postChallenge()).catch(error => {
+        console.error('Post Challenge click failed:', error);
+        toast(error?.message || 'Could not post challenge. Please try again.');
+        postingChallenge = false;
+        Game.state.busy = false;
+        button.disabled = false;
+        Game.updatePostButton();
+      });
+    }
+  }, true);
+
   handleAccountLink().then(handled => { if (!handled) boot(); });
 })();
