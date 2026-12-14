@@ -161,12 +161,24 @@
   });
   $('join-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
 
+  function applyDashboard(data, quiet = true) {
+    dashboard = data;
+    window.HANDDUEL_USER = data.user;
+    if (typeof Game !== 'undefined') {
+      Game.state.coins = data.user.balance;
+      Game.state.playerName = data.user.username;
+      Game.state.wins = data.stats.wins;
+      Game.state.losses = data.stats.losses;
+      Game.state.dailyClaimDate = data.daily_claimed ? 'claimed' : null;
+      Game.renderHome();
+    }
+    handleNewResults(data.history || []);
+    if (!quiet) setMessage('room-status', '');
+  }
   let dashboardRefreshPromise = null;
   function refreshDashboard(quiet = false, forceFresh = false) {
     if (!token) return Promise.resolve();
-    // A challenge can be created while a dashboard poll is already in flight.
-    // In that case, wait for that poll and then fetch again so its older
-    // snapshot cannot overwrite the newly-created challenge in the UI.
+    // Do not let an older in-flight snapshot overwrite a newer challenge action.
     if (dashboardRefreshPromise) {
       if (!forceFresh) return dashboardRefreshPromise;
       return dashboardRefreshPromise.catch(() => {}).then(() => refreshDashboard(quiet, false));
@@ -174,18 +186,7 @@
     dashboardRefreshPromise = (async () => {
       try {
         const data = await api('/dashboard', null, 'GET');
-        dashboard = data;
-        window.HANDDUEL_USER = data.user;
-        if (typeof Game !== 'undefined') {
-          Game.state.coins = data.user.balance;
-          Game.state.playerName = data.user.username;
-          Game.state.wins = data.stats.wins;
-          Game.state.losses = data.stats.losses;
-          Game.state.dailyClaimDate = data.daily_claimed ? 'claimed' : null;
-          Game.renderHome();
-        }
-        handleNewResults(data.history || []);
-        if (!quiet) setMessage('room-status', '');
+        applyDashboard(data, quiet);
       } catch (error) { if (!quiet) console.warn(error); }
     })().finally(() => { dashboardRefreshPromise = null; });
     return dashboardRefreshPromise;
@@ -212,7 +213,7 @@
     // stacking requests when a mobile connection is slow or the tab is hidden.
     polling = setInterval(() => {
       if (!document.hidden) refreshDashboard(true);
-    }, 5000);
+    }, 10000);
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && token) refreshDashboard(true);
@@ -558,10 +559,11 @@
     const retryDelays = [1500, 3000, 5000];
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const result = await api('/me', null, 'GET');
-        window.HANDDUEL_USER = result.user;
+        // One authenticated dashboard request replaces the old /me + /dashboard
+        // sequence, so returning users make one round trip before seeing real data.
+        const data = await api('/dashboard', null, 'GET');
+        applyDashboard(data, true);
         showGame();
-        await refreshDashboard(true);
         startPolling();
         return;
       } catch (error) {
