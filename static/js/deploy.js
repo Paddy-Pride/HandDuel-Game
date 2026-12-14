@@ -191,9 +191,30 @@
     })().finally(() => { dashboardRefreshPromise = null; });
     return dashboardRefreshPromise;
   }
+  // A settled match must release both players from the active-match lock,
+  // even if an older dashboard snapshot is still in memory.
+  function releaseSettledChallenge(challengeId, balance) {
+    if (dashboard) {
+      dashboard.active_challenges = (dashboard.active_challenges || [])
+        .filter(item => String(item.id) !== String(challengeId));
+      if (dashboard.user && Number.isFinite(Number(balance))) dashboard.user.balance = Number(balance);
+    }
+    if (window.HANDDUEL_USER && Number.isFinite(Number(balance))) {
+      window.HANDDUEL_USER.balance = Number(balance);
+    }
+    if (typeof Game !== 'undefined') {
+      Game.state.busy = false;
+      Game.state.myActiveDuelId = null;
+      Game.state.myDuelRole = null;
+      Game.state.coins = Number.isFinite(Number(balance)) ? Number(balance) : Game.state.coins;
+      Game.renderHome();
+    }
+  }
+
   function handleNewResults(history) {
     const latest = history.find(item => item.status === 'settled' && item.result && item.is_creator);
     if (!latest || latest.id === lastHandledResult) return;
+    releaseSettledChallenge(latest.id, dashboard?.user?.balance);
     // The accepting player sees the reveal immediately; poll for the creator's result.
     if (latest.is_creator) {
       lastHandledResult = latest.id;
@@ -417,6 +438,10 @@
         const result = await api(`/challenges/${challenge.id}/accept`, { guess: this.state.guessSelection, invite_code: challenge.invite_code || '' }, 'POST');
         this.state.coins = result.balance;
         const c = result.challenge;
+        // The accept response confirms settlement. Unlock the solver locally
+        // before any background dashboard refresh can complete or fail.
+        releaseSettledChallenge(c.id, result.balance);
+        activeGuess = null;
         const reveal = { id:c.id, stake:c.stake, commitment:c.commitment, hand:c.result.hand,
           salt:c.result.salt, guess:c.result.guess, winner_id:c.result.winner_id,
           verified:c.result.verified, opponentName:c.creator.username };
