@@ -9,6 +9,10 @@
   let activeGuess = null;
   let polling = null;
   let lastHandledResult = sessionStorage.getItem('handduel_last_result') || '';
+  // Keep challenge submission independent from Game.state.busy, which is also
+  // used by hand-selection and match animations. A stale animation lock must
+  // never silently swallow a valid Post Challenge click.
+  let postingChallenge = false;
 
   const api = async (path, body = null, method = 'GET') => {
     const headers = { 'Content-Type': 'application/json' };
@@ -333,7 +337,8 @@
       $('create-instruction').textContent = 'Tap a hand to hide the paper. Your opponent will not see your choice.';
     };
     Game.postChallenge = async function () {
-      if (!this.state.selectedHand || this.state.busy) return;
+      if (!this.state.selectedHand || postingChallenge) return;
+      postingChallenge = true;
       this.state.busy = true; $('btn-post').disabled = true; $('btn-post').textContent = 'Posting challenge…';
       try {
         const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
@@ -356,6 +361,7 @@
         setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
         toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
       } catch (error) { this.state.busy = false; toast(error.message); $('btn-post').disabled = false; this.updatePostButton(); }
+      finally { postingChallenge = false; }
     };
     Game.startGuess = function (challenge) {
       if (this.state.busy) return;
