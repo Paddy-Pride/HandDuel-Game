@@ -393,60 +393,79 @@
     Game.postChallenge = async function () {
       if (!this.state.selectedHand || postingChallenge) return;
       postingChallenge = true;
-      this.state.busy = true; $('btn-post').disabled = true; $('btn-post').textContent = 'Posting challenge…';
-      try {
-        const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
-        // The POST response is authoritative. Refresh first to reconcile any
-        // dashboard poll already in flight, then ensure its snapshot includes
-        // the challenge just created before rendering the home screen.
-        this.state.coins = result.balance;
-        this.state.busy = false;
-        await refreshDashboard(true, true);
-        if (!dashboard) dashboard = { active_challenges: [], open_challenges: [], history: [], stats: { wins: 0, losses: 0, win_rate: null }, daily_claimed: false, user: window.HANDDUEL_USER };
-        dashboard.active_challenges = dashboard.active_challenges || [];
-        if (!dashboard.active_challenges.some(item => item.id === result.challenge.id)) {
-          dashboard.active_challenges.unshift(result.challenge);
+      const submittedAt = Math.floor(Date.now() / 1000);
+      const stake = Number(this.state.selectedStake);
+      this.state.busy = true;
+      $('btn-post').disabled = true;
+      $('btn-post').textContent = 'Posting challenge…';
+
+      const showCreatedChallenge = challenge => {
+        if (!dashboard) dashboard = {
+          active_challenges: [], open_challenges: [], history: [],
+          stats: { wins: 0, losses: 0, win_rate: null },
+          daily_claimed: false, user: window.HANDDUEL_USER
+        };
+        dashboard.active_challenges = (dashboard.active_challenges || [])
+          .filter(item => String(item.id) !== String(challenge.id));
+        dashboard.active_challenges.unshift(challenge);
+        if (dashboard.user) dashboard.user.balance = Number(challenge.balance ?? dashboard.user.balance);
+        if (window.HANDDUEL_USER && challenge.balance != null) {
+          window.HANDDUEL_USER.balance = Number(challenge.balance);
         }
-        if (dashboard.user) dashboard.user.balance = result.balance;
-        if (window.HANDDUEL_USER) window.HANDDUEL_USER.balance = result.balance;
+        this.state.busy = false;
         this.renderHome();
         this.showScreen('home');
         $('friend-hub').hidden = false;
-        setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
-        toast('Challenge posted. Your stake is held until the match settles or is cancelled.');
+        setMessage('room-status', `Challenge created. Share invite code ${challenge.invite_code} with your friend.`);
+        toast('Challenge posted successfully. Your stake is held until the match settles or is cancelled.');
+      };
+
+      try {
+        const result = await api('/challenges', {
+          stake, hand: this.state.selectedHand,
+          visibility: this.state.challengeVisibility || 'public'
+        }, 'POST');
+
+        // The successful POST response is the source of truth. Show its exact
+        // challenge immediately; do not make the player wait on a second request.
+        result.challenge.balance = result.balance;
+        showCreatedChallenge(result.challenge);
+        // Reconcile balances/history in the background. A slow dashboard read
+        // must never turn a successful post into an apparent failure.
+        refreshDashboard(true, true);
       } catch (error) {
-        this.state.busy = false;
-        // A connection can fail after the server has committed the challenge.
-        // Re-read the authoritative dashboard before asking the player to retry,
-        // otherwise a successful post can look like a failed one.
+        // A network can fail after the server commits. Only recover this attempt
+        // when a newly-created challenge matches its timestamp and stake.
         let recovered = false;
         try {
           const latest = await api('/dashboard', null, 'GET');
-          applyDashboard(latest, true);
-          const created = (latest.active_challenges || []).find(item => item.is_creator);
-          const alreadyAccepted = (latest.history || []).find(item => item.is_creator && item.status === 'settled');
-          if (created || alreadyAccepted) {
+          const created = (latest.active_challenges || []).find(item =>
+            item.is_creator &&
+            Number(item.stake) === stake &&
+            Number(item.created_at) >= submittedAt - 10
+          );
+          if (created) {
+            dashboard = latest;
+            window.HANDDUEL_USER = latest.user;
+            created.balance = latest.user.balance;
+            showCreatedChallenge(created);
             recovered = true;
-            this.renderHome();
-            this.showScreen('home');
-            $('friend-hub').hidden = false;
-            if (created) {
-              setMessage('room-status', `Challenge created. Share invite code ${created.invite_code} with your friend.`);
-              toast('Your challenge was created. The latest server data has been restored.');
-            } else {
-              toast('Your challenge was created and has already been accepted. Your match history is updated.');
-            }
+          } else {
+            applyDashboard(latest, true);
           }
         } catch (recoveryError) {
           console.warn('Could not reconcile challenge submission:', recoveryError);
         }
         if (!recovered) {
-          toast(error.message || 'Challenge was not confirmed. Please try again.');
+          this.state.busy = false;
+          toast(error.message || 'Challenge was not posted. Please try again.');
           $('btn-post').disabled = false;
           this.updatePostButton();
         }
+      } finally {
+        this.state.busy = false;
+        postingChallenge = false;
       }
-      finally { postingChallenge = false; }
     };
     Game.startGuess = function (challenge) {
       if (this.state.busy) return;
