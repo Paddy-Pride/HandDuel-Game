@@ -158,9 +158,15 @@
   $('join-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
 
   let dashboardRefreshPromise = null;
-  function refreshDashboard(quiet = false) {
+  function refreshDashboard(quiet = false, forceFresh = false) {
     if (!token) return Promise.resolve();
-    if (dashboardRefreshPromise) return dashboardRefreshPromise;
+    // A challenge can be created while a dashboard poll is already in flight.
+    // In that case, wait for that poll and then fetch again so its older
+    // snapshot cannot overwrite the newly-created challenge in the UI.
+    if (dashboardRefreshPromise) {
+      if (!forceFresh) return dashboardRefreshPromise;
+      return dashboardRefreshPromise.catch(() => {}).then(() => refreshDashboard(quiet, false));
+    }
     dashboardRefreshPromise = (async () => {
       try {
         const data = await api('/dashboard', null, 'GET');
@@ -333,7 +339,7 @@
         const result = await api('/challenges', { stake: this.state.selectedStake, hand: this.state.selectedHand, visibility: this.state.challengeVisibility || 'public' }, 'POST');
         this.state.coins = result.balance;
         this.state.busy = false;
-        await refreshDashboard(true);
+        await refreshDashboard(true, true);
         this.renderHome(); this.showScreen('home');
         $('friend-hub').hidden = false;
         setMessage('room-status', `Challenge created. Share invite code ${result.challenge.invite_code} with your friend.`);
